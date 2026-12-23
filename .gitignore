@@ -1,0 +1,7 @@
+# Made by tools/build
+/dist/
+
+# Personal settings and logs
+switcher.json
+switcher.log*
+*.exe
