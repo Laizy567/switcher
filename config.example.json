@@ -1,0 +1,32 @@
+{
+  "language": "ru",
+  "networks": [
+    { "interface": "eth0" },
+    { "interface": "wlan0" },
+    { "interface": "usb0", "off": true }
+  ],
+  "targets": ["1.1.1.1:443", "8.8.8.8:53", "ping://9.9.9.9"],
+  "interval_sec": 1,
+  "idle_interval_sec": 10,
+  "timeout_ms": 1500,
+  "fail_count": 3,
+  "restore_count": 10,
+  "dns_servers": ["1.1.1.1", "8.8.8.8"],
+  "dns_cache_sec": 300,
+  "tls_min": "1.2",
+  "auto_return": true,
+  "hold_sec": 0,
+  "quality_window": 20,
+  "max_latency_ms": 0,
+  "max_jitter_ms": 0,
+  "max_loss_percent": 0,
+  "on_failover": "",
+  "on_restore": "",
+  "open_monitor": true,
+  "notify": true,
+  "capture": true,
+  "log_level": "info",
+  "log_format": "text",
+  "log_file": "switcher.log",
+  "log_max_kb": 512
+}

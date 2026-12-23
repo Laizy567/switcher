@@ -1,0 +1,149 @@
+// switcher — failover from the main network to a backup one (Linux, OpenWrt, Windows).
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+)
+
+const (
+	appName    = "Switcher"
+	appVersion = "2.1"
+)
+
+func listInterfaces() {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("Interfaces / Интерфейсы:")
+	for _, i := range ifs {
+		if i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		s := snapshot(i.Name)
+		state := "DOWN"
+		if s.Up {
+			state = "UP"
+		}
+		fmt.Printf("  %-28q %-5s ip=%s mac=%s\n", i.Name, state, s.IP, s.MAC)
+	}
+}
+
+// writeTemplate makes the first settings file with every network switched off.
+func writeTemplate(path string) error {
+	c := defaultConfig()
+	ifs, _ := net.Interfaces()
+	for _, i := range ifs {
+		if i.Flags&net.FlagLoopback == 0 {
+			c.Networks = append(c.Networks, Network{Interface: i.Name, Off: true})
+		}
+	}
+	return saveConfig(path, c)
+}
+
+func main() {
+	attachConsole()
+	if isSetup { // switcher-setup.exe
+		runSetup()
+		return
+	}
+	exe, _ := os.Executable()
+	cfgPath := flag.String("config", filepath.Join(filepath.Dir(exe), "switcher.json"), "config file / файл настроек")
+	daemon := flag.Bool("daemon", false, "no interface, for routers and services / без интерфейса")
+	hidden := flag.Bool("tray", false, "Windows: start without the monitor window / без окна, значок у часов")
+	window := flag.Bool("window", false, "internal / служебный")
+	remove := flag.Bool("uninstall", false, "Windows: remove the installed program / удалить программу")
+	list := flag.Bool("list", false, "list interfaces / список интерфейсов")
+	lang := flag.String("lang", "", "ru | en")
+	flag.Parse()
+
+	switch {
+	case *window:
+		showWindow()
+		return
+	case *remove && hasTray:
+		uninstall()
+		return
+	case *list:
+		listInterfaces()
+		return
+	case !*daemon && hasTray:
+		runTray(*cfgPath, *lang, *hidden)
+		return
+	}
+
+	cfg, err := loadConfig(*cfgPath)
+	if os.IsNotExist(err) {
+		if err := writeTemplate(*cfgPath); err != nil {
+			fatal(err)
+		}
+		fmt.Println("Created / Создан:", *cfgPath)
+		fmt.Println("Оставьте нужные сети по порядку и уберите у них \"off\". / Keep the networks you need in order and remove their \"off\".")
+		listInterfaces()
+		return
+	}
+	if err != nil {
+		fatal(err)
+	}
+	if *lang != "" {
+		cfg.Language = *lang
+	}
+	if err := checkPrivileges(); err != nil {
+		fatal(err)
+	}
+	// Only one copy may manage routes.
+	unlock, err := singleInstance()
+	if err != nil {
+		fatal(fmt.Errorf("switcher is already running / уже запущен: %w", err))
+	}
+	defer unlock()
+
+	m := NewMonitor(cfg)
+	m.Dir, m.Echo = filepath.Dir(*cfgPath), *daemon
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	finish := m.Start()
+	if *daemon {
+		<-sig
+	} else {
+		quit := make(chan struct{})
+		go func() { <-sig; close(quit) }()
+		if err := runUI(m, os.Stdin, os.Stdout, quit); err != nil {
+			fmt.Println(err)
+		}
+	}
+	finish()
+}
+
+// Start runs the monitor in the background. The returned function stops it and waits
+// until the routes are back in place.
+func (m *Monitor) Start() (finish func()) {
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { m.Run(stop); close(done) }()
+	return func() {
+		close(stop)
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+		}
+	}
+}
+
+func fatal(err error) {
+	var bad *json.SyntaxError
+	if errors.As(err, &bad) {
+		err = fmt.Errorf("settings file is damaged, character %d / файл настроек повреждён, символ %d: %w", bad.Offset, bad.Offset, err)
+	}
+	fmt.Fprintln(os.Stderr, "switcher:", err)
+	os.Exit(1)
+}

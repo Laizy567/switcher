@@ -1,0 +1,11 @@
+[Unit]
+Description=switcher network failover
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/switcher -daemon -config /etc/switcher.json
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

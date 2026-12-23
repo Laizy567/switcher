@@ -1,0 +1,145 @@
+# Switcher 2.1 для Linux / for Linux
+
+[Русский](#русский) · [English](#english)
+
+## Русский
+
+Следит за сетями по вашему списку. Если в основной пропал интернет, переводит трафик на следующую, а когда основная восстановилась, возвращает обратно.
+
+Нужны 64-битный компьютер с Linux (x86-64), команда `ip` (есть почти везде) и права root. Устанавливать больше ничего не надо: вся программа в одном файле. Значка и окна настроек в Linux нет, настройки хранятся в файле.
+
+**Важно:** запасная сеть должна быть подключена заранее, со своим IP и шлюзом: Wi-Fi, второй кабель, USB-модем или телефон в режиме модема.
+
+### Попробовать
+
+```sh
+tar -xf switcher-linux-amd64.tar
+cd switcher-linux-amd64
+sudo ./switcher
+```
+
+Первый запуск создаст рядом файл `switcher.json`, где перечислены все сети компьютера, и все они выключены. Откройте его (`sudo nano switcher.json`), оставьте нужные сети по порядку, верхняя основная, и уберите у них `"off": true`:
+
+```json
+"networks": [
+  { "interface": "eth0" },
+  { "interface": "wlan0" }
+],
+```
+
+Имена своих сетей покажет `./switcher -list`. Запустите `sudo ./switcher` ещё раз, и откроется монитор. Выход: клавиша `Q`, маршруты при этом вернутся на место.
+
+### Поставить насовсем
+
+```sh
+sudo install -m 755 switcher /usr/local/bin/switcher
+sudo cp switcher.json /etc/switcher.json
+sudo nano /etc/switcher.json
+sudo cp switcher.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now switcher
+```
+
+В `/etc/switcher.json` поставьте `"log_file": "/var/log/switcher.log"`, иначе журнал ляжет в `/etc`.
+
+| Что нужно | Команда |
+|---|---|
+| посмотреть, работает ли | `systemctl status switcher` |
+| читать журнал | `journalctl -u switcher -f` |
+| применить новые настройки | `sudo systemctl restart switcher` |
+| отключить запуск вместе с системой | `sudo systemctl disable --now switcher` |
+| открыть монитор | `sudo systemctl stop switcher`, затем `sudo /usr/local/bin/switcher -config /etc/switcher.json` |
+
+Одновременно работает только одна копия, поэтому перед монитором службу надо остановить. После монитора включите её: `sudo systemctl start switcher`.
+
+Удалить программу:
+
+```sh
+sudo systemctl disable --now switcher
+sudo rm /etc/systemd/system/switcher.service /usr/local/bin/switcher /etc/switcher.json
+```
+
+### Клавиши монитора
+
+| Клавиша | Что делает |
+|---|---|
+| `Q` / `L` | выход / язык |
+| `B` / `A` | следующая сеть вручную / автоматически |
+| `F` или `/` | фильтр: `tcp`, `!arp`, `dns \|\| icmp`, `ip.addr == 1.1.1.1`, `tcp.port == 443 && !tls` или любое слово |
+| `E` | только события switcher |
+| `Пробел` | пауза захвата |
+| `Tab`, `Enter`, стрелки | перейти к разбору пакета, открыть слой, листать |
+| `End` | следить за новыми пакетами |
+
+### Главные настройки
+
+| Имя | Что задаёт |
+|---|---|
+| `language` | `ru` или `en` |
+| `networks` | сети по порядку: `interface`, `gateway` (пусто: определяется сам), `off` |
+| `targets` | адреса для проверки: `1.1.1.1:443`, `ping://1.1.1.1`, `dns://8.8.8.8/ya.ru`, `http://…`, `https://…` |
+| `interval_sec`, `idle_interval_sec` | как часто проверять основную и запасные сети |
+| `fail_count`, `restore_count` | сколько неудач подряд до переключения и удач до возврата |
+| `max_latency_ms`, `max_jitter_ms`, `max_loss_percent` | при какой связи уходить на другую сеть, `0` выключает |
+| `on_failover`, `on_restore` | команды при сбое и возврате, например `nmcli con up MyWifi` |
+
+Полный пример в `config.example.json`. Проверки тратят около 80 МБ в сутки на основной сети и 8 МБ на каждой запасной.
+
+### Ограничения
+
+* Переключается только IPv4.
+* Открытые соединения (звонок, игра, загрузка) при переключении оборвутся.
+* На запасной сети трафик идёт мимо VPN.
+* DNS провайдера основной сети может не отвечать через запасную: пропишите 1.1.1.1 или 8.8.8.8.
+
+## English
+
+Watches the networks in your list. When the main one loses the internet, traffic moves to the next one, and returns once the main one recovers.
+
+It needs a 64-bit (x86-64) Linux computer, the `ip` command (almost always there) and root rights. The whole program is one file. There is no icon and no settings window on Linux: the settings are in a file.
+
+**Important:** the backup must already be connected, with its own IP and gateway.
+
+### Try it
+
+```sh
+tar -xf switcher-linux-amd64.tar
+cd switcher-linux-amd64
+sudo ./switcher
+```
+
+The first start creates `switcher.json` with every network of the computer, all switched off. Open it, keep the ones you need in order, the main one on top, and remove their `"off": true`. `./switcher -list` shows the names. Set `"language": "en"` for English. Start `sudo ./switcher` again and the monitor opens; `Q` quits and puts the routes back.
+
+### Install it
+
+```sh
+sudo install -m 755 switcher /usr/local/bin/switcher
+sudo cp switcher.json /etc/switcher.json
+sudo nano /etc/switcher.json
+sudo cp switcher.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now switcher
+```
+
+Set `"log_file": "/var/log/switcher.log"` in `/etc/switcher.json`, or the log will be in `/etc`.
+
+| What | Command |
+|---|---|
+| is it working | `systemctl status switcher` |
+| read the log | `journalctl -u switcher -f` |
+| apply new settings | `sudo systemctl restart switcher` |
+| do not start with the system | `sudo systemctl disable --now switcher` |
+| open the monitor | `sudo systemctl stop switcher`, then `sudo /usr/local/bin/switcher -config /etc/switcher.json` |
+
+Only one copy works at a time, so stop the service before the monitor and start it again afterwards: `sudo systemctl start switcher`.
+
+To remove the program:
+
+```sh
+sudo systemctl disable --now switcher
+sudo rm /etc/systemd/system/switcher.service /usr/local/bin/switcher /etc/switcher.json
+```
+
+**Monitor keys:** `Q` quit, `L` language, `B` next network by hand, `A` auto, `F` filter, `E` events only, `Space` pause, `Tab` next pane, `Enter` open or close a layer, `End` follow.
+
+**Limits:** IPv4 only; open connections drop on switching; on a backup network traffic goes past a VPN. The checks take about 80 MB a day on the main network and 8 MB on each spare one.
