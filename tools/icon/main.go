@@ -17,10 +17,10 @@ import (
 
 const (
 	name    = "Switcher"
-	version = "2.1.1.0"
+	version = "2.2.1.0"
 )
 
-var versionParts = [4]uint16{2, 1, 1, 0}
+var versionParts = [4]uint16{2, 2, 1, 0}
 
 // The program's own icon, then those near the clock: the main network works, a backup
 // one works, no internet.

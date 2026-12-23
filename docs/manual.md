@@ -1,4 +1,4 @@
-# Switcher 2.1
+# Switcher 2.2.1
 
 [Русский](#русский) · [English](#english)
 
@@ -6,12 +6,27 @@
 
 Следит за сетями по вашему списку. Если в основной пропал интернет или связь стала плохой, переводит трафик на следующую, а когда основная восстановилась, возвращает обратно.
 
+**Ethernet и USB подхватываются сами.** Подключили кабель, USB-модем или телефон в режиме модема: Switcher сразу начинает следить за этой сетью. Кабель встаёт в списке перед Wi-Fi, а USB в конец, потому что мобильный трафик может быть платным. Чтобы программа не трогала такую сеть, снимите с неё галочку. Чтобы ничего не подхватывать, снимите галочку «Сразу подхватывать Ethernet и USB» на вкладке «Переключение».
+
+Что написано рядом с сетью:
+
+| Состояние | Что значит |
+|---|---|
+| `inactive` | ничего не подключено |
+| `active (пинг 10 мс)` | подключено, интернет есть |
+| `active (пинг 400 мс, плохо)` | интернет есть, но хуже, чем вы разрешили в настройках |
+| `active (нет интернета)` | подключено, но интернета нет |
+| `active (нет адреса)` | кабель вставлен, но сеть ещё не выдала адрес |
+| `active (не проверяется)` | подключено, но галочки нет |
+
+Строка «USB» видна, пока в портах USB нет ни модема, ни телефона. Подключите его, и вместо неё появится сеть со своим именем. Запасные сети проверяются раз в 10 секунд, поэтому их пинг меняется реже.
+
 **Важно:** запасная сеть должна быть подключена заранее (свой IP и шлюз): Wi-Fi, второй кабель, USB-модем или телефон в режиме модема. Если её надо подключать в момент сбоя, впишите команду в настройку «Команда при сбое», например `netsh wlan connect name="MyWifi"` или `nmcli con up MyWifi`.
 
 ### Windows
 Нужна 64-битная Windows 10 или 11.
 1. Откройте `switcher-setup.exe`, разрешите права администратора и нажмите «Установить». Если Windows покажет синее окно «Система Windows защитила ваш компьютер», нажмите «Подробнее» и «Выполнить в любом случае»: у программы нет платной цифровой подписи.
-2. При первом запуске откроются настройки: отметьте сети галочками, расставьте стрелками по порядку и нажмите «Сохранить». Верхняя сеть основная.
+2. При первом запуске программа сразу берётся за подключённые сети и открывает настройки. Если список и порядок вас устраивают, просто закройте окно. Если нет, поправьте галочки, расставьте сети стрелками и нажмите «Сохранить». Верхняя сеть основная.
 3. Программа живёт в значке у часов. Окна можно закрывать, она продолжит работать. Если значка не видно, он под стрелкой `^`.
 
 | Значок | Что значит |
@@ -35,8 +50,8 @@
 
 ### Linux
 Значка и окна настроек здесь нет, настройки хранятся в файле.
-1. `tar -xf switcher-linux-amd64.tar`, затем в новой папке `sudo ./switcher`. Первый запуск создаст `switcher.json` со всеми сетями.
-2. Оставьте в `networks` нужные сети по порядку и уберите у них `"off": true`.
+1. `tar -xf switcher-linux-amd64.tar`, затем в новой папке `sudo ./switcher`. Первый запуск создаст `switcher.json` с подключёнными сетями и откроет монитор.
+2. Чтобы изменить список или порядок, поправьте `networks` в этом файле. Сети с `"off": true` не используются.
 3. Запустите ещё раз. Как поставить программу насовсем, написано в `README.md` внутри архива.
 
 ### Роутер (OpenWrt)
@@ -78,6 +93,7 @@
 | `dns_servers`, `dns_cache_sec`, `tls_min` | чем узнавать адреса сайтов, сколько их помнить, наименьшая версия TLS |
 | `max_latency_ms`, `max_jitter_ms`, `max_loss_percent` | при какой связи уходить на другую сеть, 0 выключает |
 | `quality_window` | за сколько последних проверок считать качество |
+| `auto_wired` | подхватывать ли Ethernet и USB, `true` или `false` |
 | `auto_return`, `hold_sec` | возвращаться ли самому, как часто можно переключаться |
 | `on_failover`, `on_restore` | команды при сбое и при возврате |
 | `log_level`, `log_format`, `log_file`, `log_max_kb` | журнал: `error`/`info`/`debug`, `text`/`json`, файл, размер |
@@ -100,11 +116,15 @@
 
 Watches the networks in your list. When the main one loses the internet or gets poor, traffic moves to the next one, and returns once the main one recovers.
 
+**Ethernet and USB join by themselves.** Plug in a cable, a USB modem or a phone used as a modem, and Switcher starts watching this network at once. A cable goes before Wi-Fi in the list, and USB goes last because mobile traffic may cost money. Remove the tick of such a network to keep it out, or turn off "Use Ethernet and USB at once" on the Switching tab (`auto_wired` in the file).
+
+Next to every network you see `inactive` when nothing is plugged in, or `active` with the ping: `active (ping 10 ms)`. In place of the ping there may be a problem: `no internet`, or `no address` when the cable is in but the network has not given an address yet. `not checked` means that the network has no tick. The "USB" line is there while no modem or phone is plugged in; after that its network takes this place. Backups are checked every 10 seconds, so their ping changes less often.
+
 **Important:** the backup should already be connected (its own IP and gateway). To connect it on demand, put a command in "Command on failure".
 
-**Windows** (10 or 11, 64-bit): open `switcher-setup.exe`, allow administrator rights and press Install. If a blue SmartScreen window appears, choose "More info" and "Run anyway": the program has no paid digital signature. The settings open at the first start: tick the networks, put them in order, press Save. The program lives in the icon near the clock (green: main network, orange: a backup one or a poor connection, red: no internet, blue: first check). Click it for the monitor, right-click for the menu. Autostart is a tick in that menu and in the settings. To update, run a new `switcher-setup.exe`, the settings stay; to remove, use the Apps page of Windows Settings. If the file does not open and shows no error, right-click it → Properties → Unblock → OK, and open it again. To run the program without installing it, unpack `switcher-windows.zip` and open `switcher.exe`: it works from any folder and keeps its settings there; for autostart keep that folder in `C:\Program Files`, because at startup the program gets administrator rights without a question. Packet capture needs Npcap (it comes with Wireshark).
+**Windows** (10 or 11, 64-bit): open `switcher-setup.exe`, allow administrator rights and press Install. If a blue SmartScreen window appears, choose "More info" and "Run anyway": the program has no paid digital signature. At the first start the program takes the connected networks at once and opens the settings. If the list and the order suit you, just close the window; if not, change the ticks and the order and press Save. The program lives in the icon near the clock (green: main network, orange: a backup one or a poor connection, red: no internet, blue: first check). Click it for the monitor, right-click for the menu. Autostart is a tick in that menu and in the settings. To update, run a new `switcher-setup.exe`, the settings stay; to remove, use the Apps page of Windows Settings. If the file does not open and shows no error, right-click it → Properties → Unblock → OK, and open it again. To run the program without installing it, unpack `switcher-windows.zip` and open `switcher.exe`: it works from any folder and keeps its settings there; for autostart keep that folder in `C:\Program Files`, because at startup the program gets administrator rights without a question. Packet capture needs Npcap (it comes with Wireshark).
 
-**Linux:** there is no icon and no settings window. Unpack `switcher-linux-amd64.tar`; `sudo ./switcher` creates `switcher.json` with every network; keep the ones you need in order, remove their `"off": true` and start again. `README.md` in the archive tells how to install it as a service.
+**Linux:** there is no icon and no settings window. Unpack `switcher-linux-amd64.tar`; `sudo ./switcher` creates `switcher.json` with the connected networks and opens the monitor; to change the list or the order, edit `networks` in that file and start again. `README.md` in the archive tells how to install it as a service.
 
 **OpenWrt:** `switcher.openwrt` goes to `/etc/init.d/switcher`, the program to `/usr/bin/switcher`, settings to `/etc/switcher.json`, the log to `/tmp`; add the backup interface to the `wan` firewall zone. It is a program for OpenWrt, not a firmware image. It needs about 4.5 MB on MIPS (without `https://` checks) and 6 MB on ARM.
 

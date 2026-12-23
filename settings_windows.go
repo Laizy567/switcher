@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unsafe"
 )
@@ -117,10 +118,9 @@ func (a *app) openSettings() {
 		bringToFront(a.settings.w)
 		return
 	}
-	cards, models := adapters()
 	auto := autostartOn()
 	s := &settingsWindow{a: a, items: map[uintptr]uintptr{}, dpi: systemDPI(), result: make(chan string, 1)}
-	s.f = newForm(a.cfg, auto, cards, models)
+	s.f = newForm(a.cfg, auto, listCards())
 	s.saved = s.f.clone()
 	a.settings = s
 	const class = appClass + "Settings"
@@ -249,6 +249,8 @@ func (s *settingsWindow) fill() {
 		name := l.key
 		if s.tab != tabNetworks {
 			name = s.t("o." + l.key)
+		} else if name == "" {
+			name = usbPort
 		}
 		item := listItem{Mask: 1, Item: int32(i), Text: wide(name)}
 		send(list, lvInsertItem, 0, uintptr(unsafe.Pointer(&item)))
@@ -297,33 +299,38 @@ func (s *settingsWindow) values() {
 // network returns the state of a network in a few words and in detail.
 func (s *settingsWindow) network(name string) (short, long string) {
 	n := s.f.network(name)
+	if n == nil {
+		return s.t("inactive"), s.t("n.usb")
+	}
 	model, exists := s.f.models[name]
 	snap := snapshot(name)
 	var rest []string
 	switch {
 	case !exists && snap.Index == 0:
-		return s.t("w.gone"), s.t("n.missing")
+		return s.t("inactive"), s.t("n.missing")
 	case snap.Up:
-		short = s.t("plugged")
+		short = s.t("active") + " (" + s.t("n.unchecked") + ")"
 		if snap.GW = n.Gateway; snap.GW == "" {
 			snap.GW = gateway(name, snap.Index)
 		}
 	default:
-		short = s.t("unplugged")
+		short = status(&LinkState{Snap: snap, Known: true}, s.f.typed["language"])
 	}
-	if n.Off {
+	switch {
+	case !s.f.used(*n):
 		rest = append(rest, "", s.t("n.unused"))
+	case n.Auto && !snap.Up:
+		rest = append(rest, "", s.t("n.auto"))
 	}
 	if m := s.a.m; m != nil {
 		m.mu.Lock()
 		for i := range m.Links {
 			l := &m.Links[i]
-			if l.Net.Interface != name || n.Off {
+			if l.Net.Interface != name || !s.f.used(*n) {
 				continue
 			}
-			short = condition(l, s.f.typed["language"])
+			short = status(l, s.f.typed["language"])
 			if l.Healthy {
-				short += T("", "comma") + s.t("n.ms", figures(l)[0])
 				rest = append(rest, "", s.t("n.quality", figures(l)...))
 			}
 			rest = append(rest, s.t("n.speed", speed(l.Rx), speed(l.Tx)))
@@ -342,6 +349,16 @@ func (s *settingsWindow) network(name string) (short, long string) {
 
 // states is called every second: the networks live their own life.
 func (s *settingsWindow) states() {
+	if all := listCards(); !s.testRunning && s.f.meet(all) {
+		s.saved.meet(all) // it is not a change made by the user
+		if s.tab == tabNetworks {
+			if len(s.rows) > 0 {
+				old := s.rows[s.row].key
+				s.row = slices.IndexFunc(s.f.lines(s.tab), func(l line) bool { return l.key == old })
+			}
+			s.fill()
+		}
+	}
 	if s.tab != tabNetworks || len(s.rows) == 0 {
 		return
 	}
@@ -372,12 +389,15 @@ func (s *settingsWindow) pick() {
 	edit, combo, unit := false, false, ""
 	if len(s.rows) > 0 {
 		l := s.rows[s.row]
-		if s.tab == tabNetworks {
+		if n := s.f.network(l.key); s.tab == tabNetworks && n == nil {
+			setText(s.items[idName], usbPort)
+			s.describe(s.t("n.usb"))
+		} else if s.tab == tabNetworks {
 			setText(s.items[idName], l.key)
 			_, long := s.network(l.key)
 			s.describe(long)
 			setText(s.items[idLabel], s.t("w.gateway"))
-			setText(s.items[idEdit], s.f.network(l.key).Gateway)
+			setText(s.items[idEdit], n.Gateway)
 			edit = true
 		} else {
 			setText(s.items[idName], s.t("o."+l.key))
@@ -561,7 +581,9 @@ func (s *settingsWindow) command(id, code uintptr) {
 	case id == idEdit && code == edited && len(s.rows) > 0:
 		l, text := s.rows[s.row], getText(s.items[idEdit])
 		if s.tab == tabNetworks {
-			s.f.network(l.key).Gateway = text
+			if l.key != "" {
+				s.f.setGateway(l.key, text)
+			}
 			return
 		}
 		s.f.typed[l.key] = text
@@ -623,7 +645,7 @@ func (s *settingsWindow) save() bool {
 		s.complain(err)
 		return false
 	}
-	if len(c.enabled()) == 1 && message(s.w, s.t("w.one"), mbQuestion|mbYesNo) != idYes {
+	if s.f.count() == 1 && message(s.w, s.t("w.one"), mbQuestion|mbYesNo) != idYes {
 		return false
 	}
 	if s.f.autostart != s.saved.autostart && !s.a.setAutostart(s.w, s.f.autostart) {

@@ -10,13 +10,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 )
 
 const (
 	appName    = "Switcher"
-	appVersion = "2.1.1"
+	appVersion = "2.2.1"
 
 	relaunched = "admin" // the option of a copy that was started again to get more rights
 )
@@ -27,30 +28,35 @@ func listInterfaces() {
 		fmt.Println(err)
 		return
 	}
+	kinds := map[string]string{}
+	for _, c := range listCards() {
+		kinds[c.name] = c.kind
+	}
 	fmt.Println("Interfaces / Интерфейсы:")
 	for _, i := range ifs {
 		if i.Flags&net.FlagLoopback != 0 {
 			continue
 		}
 		s := snapshot(i.Name)
-		state := "DOWN"
-		if s.Up {
-			state = "UP"
+		state := "inactive"
+		if s.Link {
+			state = "active"
 		}
-		fmt.Printf("  %-28q %-5s ip=%s mac=%s\n", i.Name, state, s.IP, s.MAC)
+		fmt.Printf("  %-28q %-9s %-8s ip=%s mac=%s\n", i.Name, state, kinds[i.Name], s.IP, s.MAC)
 	}
 }
 
-// writeTemplate makes the first settings file with every network switched off.
-func writeTemplate(path string) error {
-	c := defaultConfig()
-	ifs, _ := net.Interfaces()
-	for _, i := range ifs {
-		if i.Flags&net.FlagLoopback == 0 {
-			c.Networks = append(c.Networks, Network{Interface: i.Name, Off: true})
+// writeTemplate makes the first settings file: the connected networks are on, the others
+// off. Ethernet and USB cards are left out, they join by themselves.
+func writeTemplate(path string) (Config, error) {
+	c, all := defaultConfig(), listCards()
+	c.Networks = firstNetworks(all)
+	for _, k := range all {
+		if !k.wired() && !slices.ContainsFunc(c.Networks, func(n Network) bool { return n.Interface == k.name }) {
+			c.Networks = append(c.Networks, Network{Interface: k.name, Off: true})
 		}
 	}
-	return saveConfig(path, c)
+	return c, saveConfig(path, c)
 }
 
 func main() {
@@ -88,13 +94,15 @@ func main() {
 
 	cfg, err := loadConfig(*cfgPath)
 	if os.IsNotExist(err) {
-		if err := writeTemplate(*cfgPath); err != nil {
+		if cfg, err = writeTemplate(*cfgPath); err != nil {
 			fatal(err)
 		}
 		fmt.Println("Created / Создан:", *cfgPath)
-		fmt.Println("Оставьте нужные сети по порядку и уберите у них \"off\". / Keep the networks you need in order and remove their \"off\".")
-		listInterfaces()
-		return
+		if len(cfg.enabled()) == 0 {
+			fmt.Println("Оставьте нужные сети по порядку и уберите у них \"off\". / Keep the networks you need in order and remove their \"off\".")
+			listInterfaces()
+			return
+		}
 	}
 	if err != nil {
 		fatal(err)
@@ -133,6 +141,7 @@ func main() {
 // until the routes are back in place.
 func (m *Monitor) Start() (finish func()) {
 	stop, done := make(chan struct{}), make(chan struct{})
+	go routeChanges(m.wakeUp)
 	go func() { m.Run(stop); close(done) }()
 	return func() {
 		close(stop)

@@ -188,7 +188,7 @@ func (v *view) render(m *Monitor, w, h int) string {
 			add(dim, " "+T(lang, "filter")+": "+T(lang, "nofilter"))
 		}
 	}
-	shown := min(len(m.Links), h-20)
+	shown := min(len(m.Links)+len(m.Ports), h-20)
 	v.networks(m, add, w, shown)
 
 	// The list gets half of the free space, the details and the bytes share the rest.
@@ -245,29 +245,56 @@ func captureText(m *Monitor) (string, string) {
 	return bar, T(lang, "wait")
 }
 
-// condition says in one word how a network is doing.
-func condition(l *LinkState, lang string) string {
+// condition tells whether a network is connected, and in what way it has no internet.
+func condition(l *LinkState, lang string) (state, trouble string) {
 	switch {
 	case !l.Known:
-		return T(lang, "wait")
-	case !l.Snap.Up:
-		return T(lang, "unplugged")
-	case !l.Healthy:
-		return T(lang, "bad")
-	case l.Poor:
-		return T(lang, "poor")
+		return T(lang, "wait"), ""
+	case l.Healthy && l.Poor:
+		return T(lang, "active"), T(lang, "poor")
+	case l.Healthy:
+		return T(lang, "active"), ""
+	case l.Snap.Up:
+		return T(lang, "active"), T(lang, "r.lost")
+	case l.Snap.Link:
+		return T(lang, "active"), T(lang, "noaddress")
 	}
-	return T(lang, "ok")
+	return T(lang, "inactive"), ""
+}
+
+// status is the condition together with the ping: active (ping 10 ms).
+func status(l *LinkState, lang string) string {
+	state, note := condition(l, lang)
+	if l.Healthy {
+		ping := T(lang, "n.ping", figures(l)[0])
+		if note != "" {
+			ping += ", "
+		}
+		note = ping + note
+	}
+	if note == "" {
+		return state
+	}
+	return state + " (" + note + ")"
 }
 
 func (v *view) networks(m *Monitor, add func(style, s string), w, shown int) {
-	for i := range m.Links[:shown] {
-		l := &m.Links[i]
-		mark, style, figs, rate, addr := " ", paper, "", "", "-"
-		if l.Known {
-			style = bad
+	for i := range shown {
+		var l *LinkState
+		no, mark, style, rate, addr := "-", " ", dim, "", "-"
+		if i < len(m.Links) {
+			l, no, style = &m.Links[i], fmt.Sprint(i+1), paper
+			if l.Known {
+				style = bad
+			}
+		} else {
+			l = &m.Ports[i-len(m.Links)]
 		}
+		state, figs := condition(l, m.Cfg.Language)
 		if l.Healthy {
+			if l.Poor {
+				state += ", " + figs
+			}
 			figs = fmt.Sprintf("%.0fms ~%.0f %d%%", ms(l.RTT), ms(l.Jitter), l.Loss)
 			if style = good; l.Poor {
 				style = switched
@@ -282,7 +309,7 @@ func (v *view) networks(m *Monitor, add func(style, s string), w, shown int) {
 		if w >= 110 {
 			rate = fit("↓"+speed(l.Rx)+" ↑"+speed(l.Tx), 16)
 		}
-		add(style, fmt.Sprintf(" %s %d %s %s %s %s%s", mark, i+1, fit(l.Net.Interface, 17), fit(condition(l, m.Cfg.Language), 13), fit(figs, 13), rate, addr))
+		add(style, fmt.Sprintf(" %s %s %s %s %s %s%s", mark, no, fit(l.Net.Interface, 17), fit(state, 13), fit(figs, 13), rate, addr))
 	}
 }
 

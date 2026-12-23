@@ -38,6 +38,8 @@ type option struct {
 // autostart is not in the file: Windows itself keeps it.
 const autostartKey = "autostart"
 
+const autoWiredKey = "auto_wired"
+
 var options = []option{
 	{key: "targets", tab: tabChecks, list: func(c *Config) *[]string { return &c.Targets }},
 	{key: "interval_sec", tab: tabChecks, num: func(c *Config) *int { return &c.IntervalSec }, min: 1, max: 3600, unit: "u.sec"},
@@ -49,6 +51,7 @@ var options = []option{
 	{key: "dns_cache_sec", tab: tabChecks, num: func(c *Config) *int { return &c.DNSCacheSec }, max: 86400, unit: "u.sec", off: true, usual: "300"},
 	{key: "tls_min", tab: tabChecks, text: func(c *Config) *string { return &c.TLSMin }, choice: []string{"1.2", "1.3"}},
 
+	{key: autoWiredKey, tab: tabSwitching, flag: func(c *Config) *bool { return &c.AutoWired }},
 	{key: "auto_return", tab: tabSwitching, flag: func(c *Config) *bool { return &c.AutoReturn }},
 	{key: "max_latency_ms", tab: tabSwitching, num: func(c *Config) *int { return &c.MaxLatencyMs }, max: 60000, unit: "u.ms", off: true, usual: "300"},
 	{key: "max_jitter_ms", tab: tabSwitching, num: func(c *Config) *int { return &c.MaxJitterMs }, max: 60000, unit: "u.ms", off: true, usual: "100"},
@@ -121,26 +124,96 @@ type form struct {
 	typed     map[string]string // values as typed, by key of the option
 	on        map[string]bool   // ticks of options with "off"
 	models    map[string]string // network card -> its model
+	kinds     map[string]string // network card -> ethernet, wifi, usb
 }
 
 // line is one row of the list on the left.
 type line struct {
-	key    string // of the option, or the name of the network
+	key    string // of the option, or the name of the network, empty for the empty USB ports
 	opt    *option
 	ticked bool
 	tick   bool // has a tick at all
 }
 
-func newForm(c Config, autostart bool, cards []string, models map[string]string) *form {
-	f := &form{autostart: autostart, models: models}
+func newForm(c Config, autostart bool, all []card) *form {
+	f := &form{autostart: autostart, models: map[string]string{}, kinds: map[string]string{}}
 	c.Networks = slices.Clone(c.Networks)
-	for _, name := range cards {
-		if !slices.ContainsFunc(c.Networks, func(n Network) bool { return n.Interface == name }) {
-			c.Networks = append(c.Networks, Network{Interface: name, Off: true})
+	f.load(c, options)
+	f.meet(all)
+	return f
+}
+
+// meet adds the cards that are not in the list yet, such as a phone plugged in a moment ago.
+func (f *form) meet(all []card) (found bool) {
+	// Virtual cards do not lead to the internet by themselves: they are shown if there are no others.
+	physical, usb := slices.ContainsFunc(all, func(k card) bool { return k.physical }), f.usb()
+	for _, k := range all {
+		f.models[k.name], f.kinds[k.name] = k.model, k.kind
+		if k.physical == physical && f.network(k.name) == nil {
+			f.draft.Networks = append(f.draft.Networks, Network{Interface: k.name, Off: !k.wired(), Auto: k.wired()})
+			found = true
 		}
 	}
-	f.load(c, options)
-	return f
+	if found {
+		f.arrange()
+	}
+	return found || usb != f.usb()
+}
+
+// usb tells whether there is a USB network in the list. If not, the ports get a line of their own.
+func (f *form) usb() bool {
+	return slices.ContainsFunc(f.draft.Networks, func(n Network) bool { return f.kinds[n.Interface] == kindUSB })
+}
+
+// arrange puts the networks that join by themselves where the monitor will put them.
+func (f *form) arrange() {
+	var list, auto []Network
+	for _, n := range f.draft.Networks {
+		if n.Auto {
+			auto = append(auto, n)
+		} else {
+			list = append(list, n)
+		}
+	}
+	for _, n := range auto {
+		i := len(list)
+		if f.draft.AutoWired {
+			i = placeFor(f.kinds[n.Interface], list, f.kinds)
+		}
+		list = slices.Insert(list, i, n)
+	}
+	f.draft.Networks = list
+}
+
+// used tells whether a network has a tick.
+func (f *form) used(n Network) bool {
+	if n.Auto {
+		return f.draft.AutoWired
+	}
+	return !n.Off
+}
+
+// count tells how many networks have a tick.
+func (f *form) count() (n int) {
+	for _, l := range f.draft.Networks {
+		if f.used(l) {
+			n++
+		}
+	}
+	return n
+}
+
+// decided marks that the user has changed something about a network: from now on it is
+// kept in the file like any other.
+func (f *form) decided(n *Network) {
+	n.Off, n.Auto = !f.used(*n), false
+}
+
+func (f *form) setGateway(name, text string) {
+	n := f.network(name)
+	if n.Gateway = text; strings.TrimSpace(text) != "" {
+		f.decided(n)
+	}
 }
 
 func (f *form) load(c Config, list []option) {
@@ -172,12 +245,16 @@ func (f *form) reset(tab int) {
 		}
 	}
 	f.load(defaultConfig(), list)
+	f.arrange()
 }
 
 func (f *form) lines(tab int) (list []line) {
 	if tab == tabNetworks {
 		for _, n := range f.draft.Networks {
-			list = append(list, line{key: n.Interface, ticked: !n.Off, tick: true})
+			list = append(list, line{key: n.Interface, ticked: f.used(n), tick: true})
+		}
+		if !f.usb() {
+			list = append(list, line{})
 		}
 		return list
 	}
@@ -204,10 +281,13 @@ func (f *form) tick(l line, on bool) {
 		f.autostart = on
 	case l.opt == nil:
 		if n := f.network(l.key); n != nil {
-			n.Off = !on
+			n.Off, n.Auto = !on, false
 		}
 	case l.opt.flag != nil:
 		*l.opt.flag(&f.draft) = on
+		if l.key == autoWiredKey {
+			f.arrange()
+		}
 	default:
 		f.on[l.key] = on
 	}
@@ -246,6 +326,8 @@ func (f *form) move(i, by int) int {
 	if i < 0 || i >= len(n) || to < 0 || to >= len(n) {
 		return i
 	}
+	f.decided(&n[i])
+	f.decided(&n[to])
 	n[i], n[to] = n[to], n[i]
 	return to
 }
@@ -255,10 +337,18 @@ func (f *form) finish() (Config, error) {
 	c := f.draft
 	c.Language = f.typed["language"]
 	c.Networks = nil
+	chosen := slices.ContainsFunc(f.draft.Networks, func(n Network) bool { return !n.Auto && !n.Off })
 	for _, n := range f.draft.Networks {
-		if n.Gateway = strings.TrimSpace(n.Gateway); !n.Off || n.Gateway != "" {
-			c.Networks = append(c.Networks, n)
+		n.Gateway = strings.TrimSpace(n.Gateway)
+		switch {
+		case n.Auto && (chosen || !c.AutoWired):
+			continue // it joins by itself or is not used at all
+		case n.Auto:
+			n.Auto = false // there must be at least one network in the file
+		case n.Off && n.Gateway == "" && !(card{kind: f.kinds[n.Interface]}).wired():
+			continue // the tick of a wired one is remembered, or it would join again
 		}
+		c.Networks = append(c.Networks, n)
 	}
 	for i := range options {
 		o := &options[i]
@@ -322,7 +412,7 @@ func tryNetworks(c Config) string {
 		out = append(out, n.Interface)
 		s := addressing(n)
 		if !s.Up {
-			out = append(out, "   "+T(c.Language, "unplugged"), "")
+			out = append(out, "   "+status(&LinkState{Snap: s, Known: true}, c.Language), "")
 			continue
 		}
 		answers := make([]string, len(p.targets))

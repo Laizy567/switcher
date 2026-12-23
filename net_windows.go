@@ -91,28 +91,61 @@ func traffic(_ string, index int) (rx, tx uint64, ok bool) {
 	return r.InOctets, r.OutOctets, ok
 }
 
-// adapters lists the network cards by name with their models. Virtual ones are left
-// out: they do not lead to the internet by themselves.
-func adapters() (names []string, models map[string]string) {
-	models = map[string]string{}
-	var virtual []string
+// cards lists the network adapters.
+func cards() (list []card) {
 	eachAdapter(func(a *windows.IpAdapterAddresses) {
-		const ppp, loopback, hardware, mobile, mobile2 = 23, 24, 1, 243, 244
-		name := windows.UTF16PtrToString(a.FriendlyName)
-		models[name] = windows.UTF16PtrToString(a.Description)
-		r, _ := adapterRow(int(a.IfIndex))
-		switch {
-		case a.IfType == loopback:
-		case r.InterfaceAndOperStatusFlags&hardware != 0, a.IfType == ppp, a.IfType == mobile, a.IfType == mobile2:
-			names = append(names, name)
-		default:
-			virtual = append(virtual, name)
+		const ethernet, ppp, loopback, wifi, mobile, mobile2, hardware = 6, 23, 24, 71, 243, 244, 1
+		if a.IfType == loopback {
+			return
 		}
+		r, _ := adapterRow(int(a.IfIndex))
+		c := card{name: windows.UTF16PtrToString(a.FriendlyName), model: windows.UTF16PtrToString(a.Description)}
+		c.ready = a.OperStatus == windows.IfOperStatusUp && gatewayOf(a) != ""
+		real, modem := r.InterfaceAndOperStatusFlags&hardware != 0, a.IfType == mobile || a.IfType == mobile2
+		c.physical = real || modem || a.IfType == ppp
+		switch {
+		case !real:
+		case a.IfType == wifi:
+			c.kind = kindWifi
+		case a.IfType == ethernet || modem:
+			bus, _, _ := strings.Cut(strings.ToUpper(deviceID(windows.BytePtrToString(a.AdapterName))), `\`)
+			switch {
+			case bus == "USB":
+				c.kind = kindUSB
+			case a.IfType == ethernet && bus != "ROOT" && bus != "SWD" && bus != "BTH":
+				c.kind = kindEthernet
+			}
+		}
+		list = append(list, c)
 	})
-	if len(names) == 0 {
-		names = virtual
+	return list
+}
+
+// deviceID tells where an adapter is plugged in, for example USB\VID_18D1&PID_4EEB\1234.
+func deviceID(adapter string) string {
+	const cards = `SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}\`
+	var k windows.Handle
+	if windows.RegOpenKeyEx(windows.HKEY_LOCAL_MACHINE, wide(cards+adapter+`\Connection`), 0, windows.KEY_READ, &k) != nil {
+		return ""
 	}
-	return names, models
+	defer windows.RegCloseKey(k)
+	var b [256]uint16
+	size := uint32(unsafe.Sizeof(b))
+	if windows.RegQueryValueEx(k, wide("PnPInstanceId"), nil, nil, (*byte)(unsafe.Pointer(&b[0])), &size) != nil {
+		return ""
+	}
+	return windows.UTF16ToString(b[:])
+}
+
+// routeChanges calls report when Windows says that a route has changed: that happens
+// every time a network is connected or lost.
+func routeChanges(report func()) {
+	for {
+		if code, _, _ := iphlpapi.NewProc("NotifyRouteChange").Call(0, 0); code != 0 {
+			return // changes will be noticed at the next check
+		}
+		report()
+	}
 }
 
 // defaultInterface is the one that Windows itself prefers for the internet.
@@ -158,16 +191,20 @@ func eachAdapter(f func(*windows.IpAdapterAddresses)) {
 func gateway(_ string, index int) string {
 	gw := ""
 	eachAdapter(func(a *windows.IpAdapterAddresses) {
-		if a.IfIndex != uint32(index) {
-			return
-		}
-		for g := a.FirstGatewayAddress; g != nil && gw == ""; g = g.Next {
-			if ip := g.Address.IP(); ip.To4() != nil && !ip.IsUnspecified() {
-				gw = ip.String()
-			}
+		if a.IfIndex == uint32(index) {
+			gw = gatewayOf(a)
 		}
 	})
 	return gw
+}
+
+func gatewayOf(a *windows.IpAdapterAddresses) string {
+	for g := a.FirstGatewayAddress; g != nil; g = g.Next {
+		if ip := g.Address.IP(); ip.To4() != nil && !ip.IsUnspecified() {
+			return ip.String()
+		}
+	}
+	return ""
 }
 
 // Routes are changed through the Windows API, not route.exe: that tool reports

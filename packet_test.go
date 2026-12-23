@@ -196,8 +196,9 @@ func TestScreenFitsWindow(t *testing.T) {
 	m, _ := testMonitor(t)
 	m.Links[0].Net.Interface = "bad\x1b[2Jname\n"
 	bad := LinkState{Known: true, Healthy: true, Poor: true, RTT: time.Hour, Jitter: time.Hour, Loss: 100, Rx: 1 << 60, Tx: 1 << 60, Snap: Snap{IP: "192.168.100.100", GW: "192.168.100.101", Mask: "/24"}}
-	m.Links = append(m.Links, bad, bad, bad, bad, bad)
+	all := append(m.Links, bad, bad, bad, bad, bad)
 	for i, size := range [][2]int{{80, 24}, {100, 30}, {131, 43}, {220, 70}} {
+		m.Links, m.Ports = all[:len(all)-i], all[len(all)-i:]
 		if m.remote = nil; i%2 > 0 {
 			m.remote = func(command) {}
 		}

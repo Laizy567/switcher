@@ -136,7 +136,7 @@ func TestFailoverCycle(t *testing.T) {
 	name, _ := online(t)
 	f := useFake(t)
 	c := defaultConfig()
-	c.Networks = []Network{{Interface: "no such adapter"}, {Interface: name}}
+	c.Networks, c.AutoWired = []Network{{Interface: "no such adapter"}, {Interface: name}}, false
 	m := NewMonitor(c)
 	m.Dir = t.TempDir()
 	finish := m.Start()
@@ -175,14 +175,17 @@ func TestSystemInformation(t *testing.T) {
 	if d := defaultInterface(); d == "" {
 		t.Error("the default network is not found")
 	}
-	names, models := adapters()
-	if !slices.Contains(names, name) || models[name] == "" {
-		t.Errorf("%q is missing in %q", name, names)
+	all := cards()
+	if !slices.ContainsFunc(all, func(c card) bool { return c.name == name && c.ready && c.model != "" }) {
+		t.Errorf("%q is missing in %+v", name, all)
 	}
 	if rx, _, ok := traffic(name, s.Index); !ok || rx == 0 {
 		t.Error("no traffic counters")
 	}
-	t.Logf("cards %q, default %q", names, defaultInterface())
+	for _, c := range all {
+		t.Logf("%+v", c)
+	}
+	t.Logf("default %q", defaultInterface())
 }
 
 // Every kind of check through the real network.

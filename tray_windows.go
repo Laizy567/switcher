@@ -73,6 +73,13 @@ func runTray(path, lang string, hidden bool) {
 	defer a.stop() // puts the routes back
 	a.cfg, err = loadConfig(path)
 	a.cfg.Language = lang
+	first := os.IsNotExist(err)
+	if first {
+		// Begin at once with what is connected now. The settings window shows it.
+		if a.cfg.Networks = firstNetworks(listCards()); len(a.cfg.Networks) > 0 {
+			err = saveConfig(path, a.cfg)
+		}
+	}
 	registerClass(appClass, a.handle)
 	a.w = createWindow(0, appClass, appName, 0, 0, 0, 0, 0, 0, 0)
 	name := wide("TaskbarCreated")
@@ -89,9 +96,9 @@ func runTray(path, lang string, hidden bool) {
 	}
 	a.refresh()
 	switch {
-	case err != nil:
+	case err != nil || first:
 		var bad *problem
-		if !os.IsNotExist(err) && !errors.Is(err, errNoNetworks) && !errors.As(err, &bad) {
+		if err != nil && !os.IsNotExist(err) && !errors.Is(err, errNoNetworks) && !errors.As(err, &bad) {
 			message(0, T(lang, "error", err.Error()), mbError)
 		}
 		a.openSettings()
@@ -242,7 +249,7 @@ func (a *app) refresh() {
 			}
 		}
 		for _, r := range a.m.Rows {
-			if r.No > a.seen && r.Event != nil && (r.Event.Kind == "SWITCH" || r.Event.Kind == "ERROR" || r.Event.Kind == "FAIL" && icon == iconBad) {
+			if r.No > a.seen && r.Event != nil && (r.Event.Kind == "SWITCH" || r.Event.Kind == "ERROR" || r.Event.Kind == "FAIL" && icon == iconBad || strings.HasPrefix(r.Event.Key, "joined.")) {
 				news = r.Event
 			}
 		}
@@ -264,7 +271,7 @@ func (a *app) refresh() {
 		if news.Kind == "FAIL" {
 			text = news.Iface + ": " + text
 		}
-		a.balloon(text, news.Kind != "SWITCH" || news.Key == "tobackup")
+		a.balloon(text, news.Kind == "ERROR" || news.Kind == "FAIL" || news.Key == "tobackup")
 	}
 	if a.settings != nil {
 		a.settings.states()
@@ -329,11 +336,11 @@ func (a *app) menu() {
 		for i := range a.m.Links {
 			l := &a.m.Links[i]
 			names = append(names, l.Net.Interface)
-			text := l.Net.Interface + " - " + condition(l, lang)
-			if l.Healthy {
-				text += T(lang, "comma") + T(lang, "n.ms", figures(l)[0])
-			}
-			add(tick(pinned == l.Net.Interface), network+uintptr(i), text)
+			add(tick(pinned == l.Net.Interface), network+uintptr(i), l.Net.Interface+" - "+status(l, lang))
+		}
+		for i := range a.m.Ports {
+			l := &a.m.Ports[i]
+			add(grayed, 0, l.Net.Interface+" - "+status(l, lang))
 		}
 		a.m.mu.Unlock()
 	}

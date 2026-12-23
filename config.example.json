@@ -2,8 +2,7 @@
   "language": "ru",
   "networks": [
     { "interface": "eth0" },
-    { "interface": "wlan0" },
-    { "interface": "usb0", "off": true }
+    { "interface": "wlan0" }
   ],
   "targets": ["1.1.1.1:443", "8.8.8.8:53", "ping://9.9.9.9"],
   "interval_sec": 1,
@@ -14,6 +13,7 @@
   "dns_servers": ["1.1.1.1", "8.8.8.8"],
   "dns_cache_sec": 300,
   "tls_min": "1.2",
+  "auto_wired": true,
   "auto_return": true,
   "hold_sec": 0,
   "quality_window": 20,

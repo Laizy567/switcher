@@ -15,7 +15,8 @@ import (
 
 // Snap is the addressing state of one interface.
 type Snap struct {
-	Up                bool
+	Up                bool // connected and has an address
+	Link              bool // something is plugged in, perhaps still without an address
 	IP, Mask, MAC, GW string
 	Index             int
 }
@@ -36,7 +37,8 @@ func snapshot(name string) Snap {
 			break
 		}
 	}
-	s.Up = i.Flags&net.FlagUp != 0 && i.Flags&net.FlagRunning != 0 && s.IP != ""
+	s.Link = i.Flags&net.FlagUp != 0 && i.Flags&net.FlagRunning != 0
+	s.Up = s.Link && s.IP != ""
 	return s
 }
 
@@ -80,6 +82,7 @@ type Monitor struct {
 	mu       sync.Mutex
 	Cfg      Config
 	Links    []LinkState // in order of priority; changed only by Run
+	Ports    []LinkState // Ethernet and USB without a network now, only to be shown
 	Active   int         // the one in use, -1 while unknown
 	Pinned   string      // interface chosen by hand, empty = automatic
 	Dir      string      // the log goes here unless its path is full
@@ -94,6 +97,7 @@ type Monitor struct {
 	remote   func(command) // set in the separate window: the main program does the work
 	commands chan command
 	reload   chan Config
+	wake     chan struct{} // something was plugged in or out
 	watchMu  sync.Mutex
 	watchers []chan struct{}
 
@@ -106,7 +110,7 @@ type Monitor struct {
 }
 
 func NewMonitor(c Config) *Monitor {
-	m := &Monitor{Active: -1, CapState: map[string]string{}, commands: make(chan command, 8), reload: make(chan Config, 1)}
+	m := &Monitor{Active: -1, CapState: map[string]string{}, commands: make(chan command, 8), reload: make(chan Config, 1), wake: make(chan struct{}, 1)}
 	m.configure(c)
 	return m
 }
@@ -123,9 +127,6 @@ func (m *Monitor) configure(c Config) {
 			l.last, l.Poor = nil, false // the targets or the limits may have changed
 		}
 		m.Links = append(m.Links, l)
-	}
-	if !slices.ContainsFunc(m.Links, func(l LinkState) bool { return l.Net.Interface == m.Pinned }) {
-		m.Pinned = ""
 	}
 }
 
@@ -489,6 +490,12 @@ func (m *Monitor) unroute() error {
 }
 
 func (m *Monitor) begin() {
+	m.discover()
+	m.mu.Lock()
+	if !slices.ContainsFunc(m.Links, func(l LinkState) bool { return l.Net.Interface == m.Pinned }) {
+		m.Pinned = ""
+	}
+	m.mu.Unlock()
 	var names []string
 	for _, l := range m.Links {
 		// Remove routes left over after a crash.
@@ -526,8 +533,11 @@ func (m *Monitor) Run(stop <-chan struct{}) {
 			m.begin()
 		case c := <-m.commands:
 			m.obey(c)
+		case <-m.wake:
+			time.Sleep(settle)
 		case <-time.After(time.Until(next)):
 		}
+		m.welcome(m.discover())
 	}
 }
 

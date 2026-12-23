@@ -197,9 +197,9 @@ func TestConfig(t *testing.T) {
 func TestForm(t *testing.T) {
 	c := defaultConfig()
 	c.Networks = []Network{{Interface: "wifi"}, {Interface: "gone"}}
-	f := newForm(c, false, []string{"cable", "wifi"}, nil)
+	f := newForm(c, false, []card{{name: "cable", physical: true}, {name: "wifi", kind: kindWifi, physical: true}, {name: "virtual"}})
 	saved := f.clone()
-	if f.changed(saved) || len(f.lines(tabNetworks)) != 3 {
+	if f.changed(saved) || len(f.lines(tabNetworks)) != 4 { // the last one is for the USB ports
 		t.Fatal("a new form is not clean")
 	}
 	same, err := f.finish()
@@ -297,6 +297,7 @@ func TestTexts(t *testing.T) {
 func TestWindowLink(t *testing.T) {
 	m, _ := testMonitor(t)
 	m.Active, m.Links[0].Healthy, m.Links[0].RTT = 0, true, 5*time.Millisecond
+	m.Ports = []LinkState{{Net: Network{Interface: usbPort}, Known: true}}
 	toWindow, fromProgram := io.Pipe()
 	toProgram, fromWindow := io.Pipe()
 	got, show, shown := make(chan command, 4), make(chan struct{}, 1), make(chan bool, 1)
@@ -319,7 +320,7 @@ func TestWindowLink(t *testing.T) {
 		}
 	}
 	screen := func() string { return sgr.ReplaceAllString(newView().render(w, 131, 40), "") }
-	if s := screen(); !strings.Contains(s, "eth0") || !strings.Contains(s, "5ms") || !strings.Contains(s, "ПЕРЕКЛЮЧЕНО НА РЕЗЕРВНУЮ СЕТЬ: Беспроводная сеть (нет интернета)") || !strings.Contains(s, "S Настройки") {
+	if s := screen(); !strings.Contains(s, "eth0") || !strings.Contains(s, "5ms") || !strings.Contains(s, "  - USB               inactive") || !strings.Contains(s, "ПЕРЕКЛЮЧЕНО НА РЕЗЕРВНУЮ СЕТЬ: Беспроводная сеть (нет интернета)") || !strings.Contains(s, "S Настройки") {
 		t.Fatalf("the window shows something else:\n%s", s)
 	}
 	m.log("INFO", "eth0", Snap{}, "forced", "eth0")

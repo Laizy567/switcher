@@ -14,6 +14,7 @@ import (
 type update struct {
 	Cfg    Config
 	Links  []LinkState
+	Ports  []LinkState
 	Active int
 	Pinned string
 	Events []pastEvent
@@ -29,7 +30,7 @@ type pastEvent struct {
 func (m *Monitor) update(last int) (update, int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	u := update{Cfg: m.Cfg, Links: slices.Clone(m.Links), Active: m.Active, Pinned: m.Pinned}
+	u := update{Cfg: m.Cfg, Links: slices.Clone(m.Links), Ports: m.Ports, Active: m.Active, Pinned: m.Pinned}
 	for _, r := range m.Rows {
 		if r.No > last && r.Event != nil {
 			u.Events = append(u.Events, pastEvent{r.Time, r.Event})
@@ -41,7 +42,7 @@ func (m *Monitor) update(last int) (update, int) {
 // apply makes the monitor in the window look like the one in the main program.
 func (m *Monitor) apply(u update) {
 	m.mu.Lock()
-	m.Cfg, m.Links, m.Active, m.Pinned = u.Cfg, u.Links, u.Active, u.Pinned
+	m.Cfg, m.Links, m.Ports, m.Active, m.Pinned = u.Cfg, u.Links, u.Ports, u.Active, u.Pinned
 	for _, e := range u.Events {
 		m.addRow(eventRow(e.Event, e.At))
 	}

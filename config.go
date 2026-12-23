@@ -14,6 +14,7 @@ type Network struct {
 	Interface string `json:"interface"`
 	Gateway   string `json:"gateway,omitempty"` // empty = auto
 	Off       bool   `json:"off,omitempty"`
+	Auto      bool   `json:"-"` // joined by itself, the user has not decided about it
 }
 
 type Config struct {
@@ -32,6 +33,7 @@ type Config struct {
 	DNSCacheSec  int      `json:"dns_cache_sec"`
 	TLSMin       string   `json:"tls_min"`
 
+	AutoWired     bool   `json:"auto_wired"` // take connected Ethernet and USB into use
 	AutoReturn    bool   `json:"auto_return"`
 	HoldSec       int    `json:"hold_sec"`
 	QualityWindow int    `json:"quality_window"` // checks
@@ -57,7 +59,7 @@ func defaultConfig() Config {
 		Targets:     []string{"1.1.1.1:443", "8.8.8.8:53", "9.9.9.9:53"},
 		IntervalSec: 1, IdleSec: 10, TimeoutMs: 1500, FailCount: 3, RestoreCount: 10,
 		DNSServers: []string{"1.1.1.1", "8.8.8.8"}, DNSCacheSec: 300, TLSMin: "1.2",
-		AutoReturn: true, QualityWindow: 20,
+		AutoWired: true, AutoReturn: true, QualityWindow: 20,
 		OpenMonitor: true, Notify: true, Capture: true,
 		LogLevel: "info", LogFormat: "text", LogFile: "switcher.log", LogMaxKB: 512,
 	}

@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -87,6 +88,59 @@ func gateway(iface string, _ int) string {
 		}
 	}
 	return ""
+}
+
+// cards lists the network adapters. Bridges, containers and VPNs have no device behind them.
+func cards() (list []card) {
+	gateways := map[string]bool{}
+	for _, r := range kernelRoutes() {
+		if r.bits == 0 && !r.gw.IsUnspecified() {
+			gateways[r.iface] = true
+		}
+	}
+	ifs, _ := net.Interfaces()
+	for _, i := range ifs {
+		if i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		dir := "/sys/class/net/" + i.Name
+		bus, err := os.Readlink(dir + "/device/subsystem")
+		c := card{name: i.Name, physical: err == nil, ready: gateways[i.Name] && snapshot(i.Name).Up}
+		_, noRadio := os.Stat(dir + "/phy80211")
+		switch {
+		case !c.physical:
+		case noRadio == nil:
+			c.kind = kindWifi
+		case strings.HasSuffix(bus, "/usb"):
+			c.kind = kindUSB
+		case len(i.HardwareAddr) == 6:
+			c.kind = kindEthernet
+		}
+		list = append(list, c)
+	}
+	return list
+}
+
+// routeChanges calls report when the kernel says that an interface, an address or a
+// route has changed.
+func routeChanges(report func()) {
+	const link, address, route = 1, 0x10, 0x40
+	fd, err := syscall.Socket(syscall.AF_NETLINK, syscall.SOCK_RAW|syscall.SOCK_CLOEXEC, syscall.NETLINK_ROUTE)
+	if err != nil {
+		return // changes will be noticed at the next check
+	}
+	defer syscall.Close(fd)
+	if syscall.Bind(fd, &syscall.SockaddrNetlink{Family: syscall.AF_NETLINK, Groups: link | address | route}) != nil {
+		return
+	}
+	buf := make([]byte, 8192)
+	for {
+		_, _, err := syscall.Recvfrom(fd, buf, 0)
+		if err != nil && err != syscall.EINTR && err != syscall.ENOBUFS {
+			return
+		}
+		report()
+	}
 }
 
 // defaultInterface is the one that the system itself prefers for the internet.
@@ -183,12 +237,20 @@ func addRoutes(iface string, s Snap) error {
 	return nil
 }
 
+// delRoutes removes our two routes. Nothing to remove is not an error: the kernel drops
+// them itself when a cable or a modem is pulled out.
 func delRoutes(iface string, _ Snap) error {
+	ours := func(r kernelRoute) bool { return r.iface == iface && r.bits == 1 }
 	var first error
-	for _, dst := range halves {
-		if err := run("ip", "route", "del", dst, "dev", iface); err != nil && first == nil {
-			first = err
+	for _, r := range kernelRoutes() {
+		if ours(r) {
+			if err := run("ip", "route", "del", r.dst.String()+"/1", "dev", iface); err != nil && first == nil {
+				first = err
+			}
 		}
+	}
+	if first != nil && !slices.ContainsFunc(kernelRoutes(), ours) {
+		return nil // gone while we were removing them
 	}
 	return first
 }
