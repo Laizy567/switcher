@@ -10,6 +10,7 @@ const (
 
 func setupConsole(_, _ *os.File) func() { return func() {} }
 
+func explainCrash()               {}
 func attachConsole()              {}
 func showWindow()                 {}
 func uninstall()                  {}

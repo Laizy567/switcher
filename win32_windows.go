@@ -1,7 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -204,8 +208,49 @@ func registerClass(name string, proc func(w uintptr, msg uint32, wp, lp uintptr)
 }
 
 func createWindow(ex uint32, class, text string, style uint32, x, y, w, h int, parent, id uintptr) uintptr {
-	return call(procCreateWindow, uintptr(ex), uintptr(unsafe.Pointer(wide(class))), uintptr(unsafe.Pointer(wide(text))), uintptr(style),
+	r, _, err := procCreateWindow.Call(uintptr(ex), uintptr(unsafe.Pointer(wide(class))), uintptr(unsafe.Pointer(wide(text))), uintptr(style),
 		uintptr(x), uintptr(y), uintptr(w), uintptr(h), parent, id, module(), 0)
+	if r == 0 && parent == 0 {
+		// Without its main window the program would keep running unseen.
+		panic(fmt.Sprintf("CreateWindowEx %s: %v", class, err))
+	}
+	return r
+}
+
+// explainCrash shows an unexpected error with the place in the code where it happened: a
+// window program has no console, so without this it would just disappear.
+func explainCrash() {
+	if r := recover(); r != nil {
+		text, closed := crashText(r), make(chan struct{})
+		// On a thread of its own: here the broken window would get messages and fail again.
+		runtime.LockOSThread()
+		go func() {
+			message(0, T(systemLanguage(), "crash", text), mbError)
+			close(closed)
+		}()
+		<-closed
+		os.Exit(2)
+	}
+}
+
+func crashText(r any) string {
+	text := fmt.Sprintf("%v\n\nSwitcher %s, Windows %s", r, appVersion, windowsVersion())
+	pc := make([]uintptr, 40)
+	frames := runtime.CallersFrames(pc[:runtime.Callers(3, pc)])
+	for {
+		f, more := frames.Next()
+		if p, _, _ := strings.Cut(f.Function, "."); p == "main" || p == "switcher" { // the second in tests
+			text += fmt.Sprintf("\n%s:%d", filepath.Base(f.File), f.Line)
+		}
+		if !more {
+			return text
+		}
+	}
+}
+
+func windowsVersion() string {
+	v := windows.RtlGetVersion()
+	return fmt.Sprintf("%d.%d.%d", v.MajorVersion, v.MinorVersion, v.BuildNumber)
 }
 
 type windowMessage struct {

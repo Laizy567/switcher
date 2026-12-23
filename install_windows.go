@@ -197,9 +197,7 @@ func uninstall() {
 		return
 	}
 	if checkPrivileges() != nil {
-		if relaunchAsAdmin() != nil {
-			message(0, T(lang, "i.noadmin"), mbInfo)
-		}
+		relaunchAsAdmin(T(lang, "i.noadmin"))
 		return
 	}
 	if message(0, T(lang, "i.remove"), mbQuestion|mbYesNo) != idYes {

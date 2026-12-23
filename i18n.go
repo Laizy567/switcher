@@ -22,6 +22,7 @@ var texts = map[string][2]string{ // ru, en
 	"auto":      {"Автоматический режим", "Automatic mode"},
 	"hook":      {"Выполняю команду: %s", "Running command: %s"},
 	"error":     {"Ошибка: %s", "Error: %s"},
+	"crash":     {"Switcher остановился из-за ошибки. Пришлите снимок этого окна тому, кто дал вам программу.\n\n%s", "Switcher has stopped because of an error. Send a picture of this window to the person who gave you the program.\n\n%s"},
 
 	"menu":     {"Q Выход  L Язык  B Резерв  A Авто  F Фильтр  E События  Пробел Пауза  Tab Окно", "Q Quit  L Language  B Backup  A Auto  F Filter  E Events  Space Pause  Tab Pane"},
 	"menuwin":  {"Q Закрыть  S Настройки  B Резерв  A Авто  F Фильтр  E События  Пробел Пауза", "Q Close  S Settings  B Backup  A Auto  F Filter  E Events  Space Pause"},
@@ -104,6 +105,7 @@ var texts = map[string][2]string{ // ru, en
 	"i.done":       {"Switcher установлен. Открыть его можно из меню «Пуск».", "Switcher is installed. Open it from the Start menu."},
 	"i.fail":       {"Не удалось установить Switcher.\n\n%s", "Could not install Switcher.\n\n%s"},
 	"i.noadmin":    {"Для этого нужны права администратора.", "This needs administrator rights."},
+	"i.rights":     {"Для установки нужны права администратора. Нажмите на файл правой кнопкой мыши и выберите «Запуск от имени администратора».", "The installation needs administrator rights. Right-click the file and choose \"Run as administrator\"."},
 	"i.running":    {"Switcher ещё работает. Выйдите из него через меню значка у часов и попробуйте снова.", "Switcher is still running. Exit it from the menu of the icon near the clock and try again."},
 	"i.notours":    {"Эта копия Switcher не устанавливалась. Чтобы убрать её, выйдите из программы и удалите её папку.", "This copy of Switcher was not installed. To remove it, exit the program and delete its folder."},
 	"i.remove":     {"Удалить Switcher с этого компьютера?", "Remove Switcher from this computer?"},

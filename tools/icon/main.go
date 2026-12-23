@@ -17,21 +17,22 @@ import (
 
 const (
 	name    = "Switcher"
-	version = "2.1.0.0"
+	version = "2.1.1.0"
 )
 
-var versionParts = [4]uint16{2, 1, 0, 0}
+var versionParts = [4]uint16{2, 1, 1, 0}
 
 // The program's own icon, then those near the clock: the main network works, a backup
 // one works, no internet.
 var grounds = []color.NRGBA{{0, 95, 135, 255}, {20, 125, 60, 255}, {190, 105, 0, 255}, {165, 25, 25, 255}}
 
-// The new look of the controls, sharp text on large screens and long file names.
+// The new look of the controls, sharp text on large screens and long file names. The
+// spaces after asInvoker leave room for requireAdministrator, see tools/build.
 const manifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity type="win32" name="Switcher" version="` + version + `" processorArchitecture="amd64"/>
   <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="amd64" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
-  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker"            uiAccess="false"/></requestedPrivileges></security></trustInfo>
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility>
   <application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware><longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware></windowsSettings></application>
 </assembly>`

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -273,6 +274,32 @@ func TestStructures(t *testing.T) {
 	} {
 		if s[0] != s[1] {
 			t.Errorf("%s: %d bytes, must be %d", name, s[0], s[1])
+		}
+	}
+}
+
+// An error inside the function of a window must reach explainCrash with its place.
+func TestCrashIsExplained(t *testing.T) {
+	const class, trouble = "SwitcherCrashTest", wmApp + 7
+	registerClass(class, func(w uintptr, msg uint32, wp, lp uintptr) uintptr {
+		if msg == trouble {
+			var s *settingsWindow
+			return s.w
+		}
+		return call(procDefWindowProc, w, uintptr(msg), wp, lp)
+	})
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	w := createWindow(0, class, "", 0, 0, 0, 0, 0, 0, 0)
+	defer call(user32.NewProc("DestroyWindow"), w)
+	var text string
+	func() {
+		defer func() { text = crashText(recover()) }()
+		send(w, trouble, 0, 0)
+	}()
+	for _, want := range []string{"nil pointer", appVersion, "net_windows_test.go:"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in %q", want, text)
 		}
 	}
 }

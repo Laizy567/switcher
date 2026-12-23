@@ -16,7 +16,9 @@ import (
 
 const (
 	appName    = "Switcher"
-	appVersion = "2.1"
+	appVersion = "2.1.1"
+
+	relaunched = "admin" // the option of a copy that was started again to get more rights
 )
 
 func listInterfaces() {
@@ -52,6 +54,7 @@ func writeTemplate(path string) error {
 }
 
 func main() {
+	defer explainCrash()
 	attachConsole()
 	if isSetup { // switcher-setup.exe
 		runSetup()
@@ -65,6 +68,7 @@ func main() {
 	remove := flag.Bool("uninstall", false, "Windows: remove the installed program / удалить программу")
 	list := flag.Bool("list", false, "list interfaces / список интерфейсов")
 	lang := flag.String("lang", "", "ru | en")
+	flag.Bool(relaunched, false, "internal / служебный")
 	flag.Parse()
 
 	switch {

@@ -52,6 +52,19 @@ func build(out, system, processor string, more ...string) {
 	report(out)
 }
 
+// askForRights makes Windows itself ask for administrator rights when the file is opened,
+// before the program starts. Both programs get the same description from tools/icon, so
+// it is changed here, inside the finished installer; the length stays the same.
+func askForRights(path string) {
+	from, to := []byte(`level="asInvoker"           `), []byte(`level="requireAdministrator"`)
+	b, err := os.ReadFile(path)
+	check(err)
+	if n := bytes.Count(b, from); n != 1 || len(from) != len(to) {
+		check(fmt.Errorf("%s: found %d descriptions of rights, want 1", path, n))
+	}
+	check(os.WriteFile(path, bytes.Replace(b, from, to, 1), 0o755))
+}
+
 func report(out string) {
 	st, err := os.Stat("dist/" + out)
 	check(err)
@@ -72,7 +85,7 @@ func packZip(out string, files []file) {
 	z := zip.NewWriter(&b)
 	z.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, flate.BestCompression) })
 	for _, f := range files {
-		w, err := z.Create(f.name)
+		w, err := z.CreateHeader(&zip.FileHeader{Name: f.name, Method: zip.Deflate, Modified: time.Now()})
 		check(err)
 		_, err = w.Write(read(f))
 		check(err)
@@ -111,7 +124,14 @@ func main() {
 		{name: "README.txt", from: "docs/manual.md", text: true},
 		{name: "LICENSES.txt", from: "THIRD-PARTY-LICENSES.txt", text: true},
 	})
+	packZip("switcher-windows.zip", []file{ // to run without the installation
+		{name: "Switcher/switcher.exe", from: "dist/switcher.exe"},
+		{name: "Switcher/README.txt", from: "docs/manual.md", text: true},
+		{name: "Switcher/LICENSES.txt", from: "THIRD-PARTY-LICENSES.txt", text: true},
+	})
+	report("switcher-windows.zip")
 	build("switcher-setup.exe", "windows", "amd64", window, "-tags setup")
+	askForRights("dist/switcher-setup.exe")
 	check(os.Remove(filepath.Join("dist", "payload.zip")))
 
 	build("switcher-linux-amd64", "linux", "amd64")

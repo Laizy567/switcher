@@ -47,10 +47,9 @@ type setupWindow struct {
 
 func runSetup() {
 	lang := systemLanguage()
+	// Windows gives the installer administrator rights when it is opened, see tools/build.
 	if checkPrivileges() != nil {
-		if relaunchAsAdmin() != nil {
-			message(0, T(lang, "i.noadmin"), mbInfo)
-		}
+		message(0, T(lang, "i.rights"), mbInfo)
 		return
 	}
 	p, err := installPlace()

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"unsafe"
@@ -57,9 +58,7 @@ func runTray(path, lang string, hidden bool) {
 		lang = chooseLanguage(path)
 	}
 	if checkPrivileges() != nil {
-		if err := relaunchAsAdmin(); err != nil {
-			message(0, T(lang, "w.noadmin"), mbInfo)
-		}
+		relaunchAsAdmin(T(lang, "w.noadmin"))
 		return
 	}
 	unlock, err := singleInstance()
@@ -71,6 +70,7 @@ func runTray(path, lang string, hidden bool) {
 
 	runtime.LockOSThread() // a window belongs to its thread
 	a := &app{path: path}
+	defer a.stop() // puts the routes back
 	a.cfg, err = loadConfig(path)
 	a.cfg.Language = lang
 	registerClass(appClass, a.handle)
@@ -107,7 +107,6 @@ func runTray(path, lang string, hidden bool) {
 		}
 		return 0
 	})
-	a.stop()
 }
 
 func findApp() uintptr {
@@ -115,13 +114,44 @@ func findApp() uintptr {
 	return call(user32.NewProc("FindWindowW"), uintptr(unsafe.Pointer(class)), 0)
 }
 
-func relaunchAsAdmin() error {
-	exe, err := os.Executable()
-	if err != nil {
-		return err
+// executeInfo is SHELLEXECUTEINFOW.
+type executeInfo struct {
+	Size, Mask                 uint32
+	Window                     uintptr
+	Verb, File, Arguments, Dir *uint16
+	Show                       int32
+	App, IDList                uintptr
+	Class                      *uint16
+	Key                        uintptr
+	HotKey                     uint32
+	Icon                       uintptr
+	Process                    windows.Handle
+}
+
+// relaunchAsAdmin starts the program again with administrator rights: Windows asks the
+// user about them. If that fails, it shows the text and the reason.
+func relaunchAsAdmin(text string) {
+	// With the question switched off in Windows, the new copy gets no rights either and
+	// must not start one more.
+	if !slices.Contains(os.Args[1:], "-"+relaunched) {
+		runtime.LockOSThread()
+		windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED|windows.COINIT_DISABLE_OLE1DDE)
+		exe, _ := os.Executable()
+		dir, _ := os.Getwd()
+		const wait, quiet = 0x100, 0x400 // until the copy has started: this one exits right after
+		// The window in front lets the question of Windows appear over it, not in the taskbar.
+		i := executeInfo{Mask: wait | quiet, Window: call(user32.NewProc("GetForegroundWindow")), Verb: wide("runas"), File: wide(exe),
+			Arguments: wide(windows.ComposeCommandLine(append([]string{"-" + relaunched}, os.Args[1:]...))), Dir: wide(dir), Show: windows.SW_SHOWNORMAL}
+		i.Size = uint32(unsafe.Sizeof(i))
+		r, _, err := shell32.NewProc("ShellExecuteExW").Call(uintptr(unsafe.Pointer(&i)))
+		if r != 0 {
+			return
+		}
+		if err != windows.ERROR_CANCELLED {
+			text += "\n\n" + err.Error()
+		}
 	}
-	dir, _ := os.Getwd()
-	return windows.ShellExecute(0, wide("runas"), wide(exe), wide(windows.ComposeCommandLine(os.Args[1:])), wide(dir), windows.SW_SHOWNORMAL)
+	message(0, text, mbInfo)
 }
 
 // start begins to watch the networks.

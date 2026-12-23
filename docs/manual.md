@@ -27,7 +27,9 @@
 
 **Обновить:** откройте новый `switcher-setup.exe`, настройки сохранятся. **Удалить:** «Параметры» → «Приложения» → Switcher.
 
-**Без установки:** `switcher.exe` работает и сам по себе из любой папки. Для автозапуска такую папку сначала перенесите в `C:\Program Files`: при автозапуске программа получает права администратора без вопроса, и в обычной папке её файлы могла бы подменить вредная программа.
+**Не открывается, и ошибки нет:** нажмите на файл правой кнопкой → «Свойства» → «Разблокировать» → «ОК» и откройте снова. Если не помогло, запустите программу без установки.
+
+**Без установки:** распакуйте `switcher-windows.zip` и откройте `switcher.exe`, он работает из любой папки. Настройки и журнал лежат рядом с ним. Для автозапуска такую папку сначала перенесите в `C:\Program Files`: при автозапуске программа получает права администратора без вопроса, и в обычной папке её файлы могла бы подменить вредная программа.
 
 **Захват пакетов** требует Npcap, он ставится вместе с Wireshark. Без него программа берёт пакеты у самой Windows: только IPv4, а входящие может скрывать брандмауэр. На переключение сетей это не влияет.
 
@@ -100,7 +102,7 @@ Watches the networks in your list. When the main one loses the internet or gets 
 
 **Important:** the backup should already be connected (its own IP and gateway). To connect it on demand, put a command in "Command on failure".
 
-**Windows** (10 or 11, 64-bit): open `switcher-setup.exe`, allow administrator rights and press Install. If a blue SmartScreen window appears, choose "More info" and "Run anyway": the program has no paid digital signature. The settings open at the first start: tick the networks, put them in order, press Save. The program lives in the icon near the clock (green: main network, orange: a backup one or a poor connection, red: no internet, blue: first check). Click it for the monitor, right-click for the menu. Autostart is a tick in that menu and in the settings. To update, run a new `switcher-setup.exe`, the settings stay; to remove, use the Apps page of Windows Settings. `switcher.exe` also works on its own from any folder; for autostart keep that folder in `C:\Program Files`, because at startup the program gets administrator rights without a question. Packet capture needs Npcap (it comes with Wireshark).
+**Windows** (10 or 11, 64-bit): open `switcher-setup.exe`, allow administrator rights and press Install. If a blue SmartScreen window appears, choose "More info" and "Run anyway": the program has no paid digital signature. The settings open at the first start: tick the networks, put them in order, press Save. The program lives in the icon near the clock (green: main network, orange: a backup one or a poor connection, red: no internet, blue: first check). Click it for the monitor, right-click for the menu. Autostart is a tick in that menu and in the settings. To update, run a new `switcher-setup.exe`, the settings stay; to remove, use the Apps page of Windows Settings. If the file does not open and shows no error, right-click it → Properties → Unblock → OK, and open it again. To run the program without installing it, unpack `switcher-windows.zip` and open `switcher.exe`: it works from any folder and keeps its settings there; for autostart keep that folder in `C:\Program Files`, because at startup the program gets administrator rights without a question. Packet capture needs Npcap (it comes with Wireshark).
 
 **Linux:** there is no icon and no settings window. Unpack `switcher-linux-amd64.tar`; `sudo ./switcher` creates `switcher.json` with every network; keep the ones you need in order, remove their `"off": true` and start again. `README.md` in the archive tells how to install it as a service.
 
