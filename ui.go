@@ -2,13 +2,10 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"golang.org/x/term"
 )
 
 // Colors follow Wireshark: a light sheet, and packets tinted by protocol.
@@ -305,6 +302,9 @@ func (v *view) networks(m *Monitor, add func(style, s string), w, shown int) {
 		}
 		if l.Snap.IP != "" {
 			addr = l.Snap.IP + l.Snap.Mask + " -> " + l.Snap.GW
+		}
+		if l.Router != "" {
+			addr += "  " + T(m.Cfg.Language, "n.router") + " " + l.Router
 		}
 		if w >= 110 {
 			rate = fit("↓"+speed(l.Rx)+" ↑"+speed(l.Tx), 16)
@@ -628,73 +628,4 @@ func (m *Monitor) pinNext() {
 	}
 	m.mu.Unlock()
 	m.Do(command{"pin", name})
-}
-
-// runUI draws the screen until the user leaves it or quit is closed.
-func runUI(m *Monitor, input, output *os.File, quit <-chan struct{}) error {
-	in := int(input.Fd())
-	if !term.IsTerminal(in) {
-		return fmt.Errorf("no terminal, use -daemon / нет терминала, используйте -daemon")
-	}
-	restoreConsole := setupConsole(input, output)
-	defer restoreConsole()
-	old, err := term.MakeRaw(in)
-	if err != nil {
-		return err
-	}
-	defer term.Restore(in, old)
-	// 22t and 23t save and restore the title of the terminal window.
-	output.WriteString("\x1b[22;0t\x1b]0;" + appName + "\x07\x1b[?1049h\x1b[?25l\x1b[2J")
-	defer output.WriteString(reset + "\x1b[?25h\x1b[?1049l\x1b[23;0t")
-
-	stop := make(chan struct{})
-	defer close(stop)
-	go m.captureAll(stop)
-
-	keys := make(chan string)
-	go func() {
-		buf := make([]byte, 256)
-		for {
-			n, err := input.Read(buf)
-			if err != nil {
-				close(keys)
-				return
-			}
-			keys <- string(buf[:n])
-		}
-	}()
-
-	v := newView()
-	changed, forget := m.Watch()
-	defer forget()
-	tick := time.NewTicker(500 * time.Millisecond)
-	defer tick.Stop()
-	lastW, lastH := 0, 0
-	for {
-		w, h, err := term.GetSize(int(output.Fd()))
-		if err != nil {
-			w, h = 80, 24
-		}
-		if w != lastW || h != lastH {
-			output.WriteString(reset + "\x1b[2J")
-			lastW, lastH = w, h
-		}
-		output.WriteString(v.render(m, w, h))
-
-		select {
-		case <-quit:
-			return nil
-		case <-changed:
-		case <-tick.C:
-		case s, ok := <-keys:
-			if !ok {
-				return nil
-			}
-			for _, k := range splitKeys(s) {
-				if v.key(m, k) {
-					return nil
-				}
-			}
-		}
-	}
 }

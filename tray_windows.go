@@ -238,11 +238,15 @@ func (a *app) refresh() {
 		icon, tip = iconApp, appName
 		if i := a.m.Active; i >= 0 && i < len(a.m.Links) {
 			l := a.m.Links[i]
-			tip = T(lang, "t.works", l.Net.Interface) + "\n" + T(lang, "n.quality", figures(&l)...)
+			name := l.Net.Interface
+			if l.Router != "" {
+				name += " (" + l.Router + ")"
+			}
+			tip = T(lang, "t.works", name) + "\n" + T(lang, "n.quality", figures(&l)...)
 			switch {
 			case !l.Healthy:
 				icon, tip = iconBad, T(lang, "t.offline")
-			case i > 0 || l.Poor:
+			case i > 0 || l.Poor || l.Away:
 				icon = iconBackup
 			default:
 				icon = iconGood

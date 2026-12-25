@@ -306,3 +306,42 @@ func TestCrashIsExplained(t *testing.T) {
 		}
 	}
 }
+
+// Asks the real Windows about Wi-Fi without changing anything. Names are not printed.
+func TestSystemWifi(t *testing.T) {
+	for _, c := range cards() {
+		if c.kind != kindWifi {
+			continue
+		}
+		saved, err := wifiSaved(c.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		auto, open, hidden := 0, 0, 0
+		for _, s := range saved {
+			if s.name == "" {
+				t.Error("a network without a name")
+			}
+			if s.auto {
+				auto++
+			}
+			if s.open {
+				open++
+			}
+			if s.hidden {
+				hidden++
+			}
+		}
+		seen, blind := wifiSeen(c.name)
+		name, state := wifiNow(c.name)
+		known := slices.ContainsFunc(saved, func(s savedRouter) bool { return s.name == name })
+		t.Logf("saved %d (auto %d, open %d, hidden %d), in range %d (%v), state %d, the current one is known: %v, its signal %d",
+			len(saved), auto, open, hidden, len(seen), blind, state, known, seen[name])
+		if blind == nil && state == radioOn && (!known || seen[name] == 0) {
+			t.Error("the current router is not in the lists")
+		}
+	}
+	if s := profileOf(`<?xml version="1.0"?><WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1"><name>x</name><SSIDConfig><SSID><name>x</name></SSID><nonBroadcast>true</nonBroadcast></SSIDConfig><connectionMode>manual</connectionMode><MSM><security><authEncryption><authentication>WPA2PSK</authentication></authEncryption></security></MSM></WLANProfile>`); s != (savedRouter{hidden: true}) {
+		t.Errorf("%+v", s)
+	}
+}

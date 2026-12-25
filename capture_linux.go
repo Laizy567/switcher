@@ -1,3 +1,5 @@
+//go:build !phone
+
 package main
 
 import (

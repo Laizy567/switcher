@@ -2,9 +2,11 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unsafe"
 )
 
@@ -49,6 +51,10 @@ type settingsWindow struct {
 	result     chan string
 
 	testRunning bool
+	looked      time.Time // at the routers
+	scanned     time.Time
+	here        string // the router in use
+	blind       bool   // Windows does not tell what is in range
 }
 
 type rect struct{ Left, Top, Right, Bottom int32 }
@@ -121,6 +127,7 @@ func (a *app) openSettings() {
 	auto := autostartOn()
 	s := &settingsWindow{a: a, items: map[uintptr]uintptr{}, dpi: systemDPI(), result: make(chan string, 1)}
 	s.f = newForm(a.cfg, auto, listCards())
+	s.routers()
 	s.saved = s.f.clone()
 	a.settings = s
 	const class = appClass + "Settings"
@@ -239,6 +246,9 @@ func (s *settingsWindow) fill() {
 	if s.tab == tabNetworks {
 		first, second = "w.net", "w.state"
 	}
+	if s.tab == tabRouters {
+		first, second = "w.router", "w.state"
+	}
 	for i, key := range []string{first, second} {
 		c := listColumn{Mask: 4, Text: wide(s.t(key))}
 		send(list, lvSetCol, uintptr(i), uintptr(unsafe.Pointer(&c)))
@@ -247,7 +257,7 @@ func (s *settingsWindow) fill() {
 	s.rows, s.shown = s.f.lines(s.tab), nil
 	for i, l := range s.rows {
 		name := l.key
-		if s.tab != tabNetworks {
+		if l.opt != nil || l.key == autostartKey && !l.router && s.tab == tabProgram {
 			name = s.t("o." + l.key)
 		} else if name == "" {
 			name = usbPort
@@ -287,6 +297,9 @@ func (s *settingsWindow) values() {
 		v := s.f.value(l, s.f.typed["language"])
 		if s.tab == tabNetworks {
 			v, _ = s.network(l.key)
+		}
+		if l.router {
+			v, _ = s.router(l.key)
 		}
 		if v != s.shown[i] {
 			s.shown[i] = v
@@ -347,6 +360,67 @@ func (s *settingsWindow) network(name string) (short, long string) {
 	return short, strings.TrimSpace(long + "\n" + strings.Join(rest, "\n"))
 }
 
+// routers asks Windows about the Wi-Fi networks.
+func (s *settingsWindow) routers() (found bool) {
+	card := ""
+	for _, c := range listCards() {
+		if c.kind == kindWifi && (card == "" || c.ready) {
+			card = c.name
+		}
+	}
+	if s.looked = time.Now(); card == "" {
+		return false
+	}
+	if time.Since(s.scanned) > scanAge {
+		s.scanned = time.Now()
+		scanRouters(card)
+	}
+	saved, err := savedRouters(card)
+	if err != nil {
+		return false
+	}
+	seen, err := seenRouters(card)
+	s.blind = err != nil
+	s.here, _ = currentRouter(card)
+	return s.f.meetRouters(saved, seen)
+}
+
+// router returns the state of a router in a few words and in detail.
+func (s *settingsWindow) router(name string) (short, long string) {
+	x, _ := s.f.router(name)
+	i := slices.IndexFunc(s.f.saved, func(o savedRouter) bool { return o.name == name })
+	if x == nil {
+		return "", ""
+	}
+	var rest []string
+	signal := s.f.seen[name]
+	switch {
+	case i < 0:
+		short = s.t("x.gone")
+		rest = append(rest, s.t("x.password"))
+	case name == s.here:
+		short = s.t("x.here")
+	case s.blind:
+		short = s.t("x.blind")
+	case signal > 0:
+		short = s.t("x.near", fmt.Sprint(signal))
+	default:
+		short = s.t("x.far")
+	}
+	if i >= 0 && s.f.saved[i].open {
+		rest = append(rest, s.t("x.open"))
+	}
+	if x.Off {
+		rest = append(rest, s.t("x.off"))
+	} else {
+		rest = append(rest, s.t("x.order"))
+	}
+	if s.blind {
+		rest = append(rest, s.t("x.location"))
+	}
+	return short, s.t("n.state") + ": " + short + "\n\n" + strings.Join(rest, "\n\n")
+}
+
 // states is called every second: the networks live their own life.
 func (s *settingsWindow) states() {
 	if all := listCards(); !s.testRunning && s.f.meet(all) {
@@ -359,12 +433,25 @@ func (s *settingsWindow) states() {
 			s.fill()
 		}
 	}
-	if s.tab != tabNetworks || len(s.rows) == 0 {
+	if s.tab == tabRouters && time.Since(s.looked) > scanTime && !s.testRunning {
+		before := s.f.changed(s.saved)
+		if s.routers() {
+			if !before { // it is not a change made by the user
+				s.saved = s.f.clone()
+			}
+			s.fill()
+		}
+	}
+	if s.tab != tabNetworks && s.tab != tabRouters || len(s.rows) == 0 {
 		return
 	}
 	s.values()
 	if !s.testRunning {
-		if _, long := s.network(s.rows[s.row].key); s.info != "" {
+		_, long := s.network(s.rows[s.row].key)
+		if s.tab == tabRouters {
+			_, long = s.router(s.rows[s.row].key)
+		}
+		if s.info != "" {
 			s.describe(long)
 		}
 	}
@@ -383,6 +470,9 @@ func (s *settingsWindow) pick() {
 	if len(s.rows) == 0 {
 		setText(s.items[idName], "")
 		s.describe(" ")
+		if s.tab == tabRouters {
+			s.describe(s.t("x.none"))
+		}
 	}
 	s.filling = true
 	defer func() { s.filling = false }()
@@ -399,6 +489,10 @@ func (s *settingsWindow) pick() {
 			setText(s.items[idLabel], s.t("w.gateway"))
 			setText(s.items[idEdit], n.Gateway)
 			edit = true
+		} else if l.router {
+			setText(s.items[idName], l.key)
+			_, long := s.router(l.key)
+			s.describe(long)
 		} else {
 			setText(s.items[idName], s.t("o."+l.key))
 			s.describe(s.t("h." + l.key))
@@ -441,8 +535,8 @@ func (s *settingsWindow) pick() {
 	visible(idEdit, edit)
 	visible(idCombo, combo)
 	visible(idUnit, unit != "")
-	visible(idUp, s.tab == tabNetworks)
-	visible(idDown, s.tab == tabNetworks)
+	visible(idUp, s.tab == tabNetworks || s.tab == tabRouters)
+	visible(idDown, s.tab == tabNetworks || s.tab == tabRouters)
 	visible(idReset, s.tab != tabNetworks)
 	s.placeValue()
 }
@@ -604,6 +698,12 @@ func (s *settingsWindow) command(id, code uintptr) {
 	case id == idDown && s.tab == tabNetworks:
 		s.row = s.f.move(s.row, 1)
 		s.fill()
+	case id == idUp && s.tab == tabRouters:
+		s.row = s.f.moveRouter(s.row, -1)
+		s.fill()
+	case id == idDown && s.tab == tabRouters:
+		s.row = s.f.moveRouter(s.row, 1)
+		s.fill()
 	case id == idReset:
 		s.f.reset(s.tab)
 		s.fill()
@@ -626,7 +726,7 @@ func (s *settingsWindow) complain(err error) {
 	if errors.As(err, &p) {
 		for tab := range tabCount {
 			for i, l := range s.f.lines(tab) {
-				if l.key == p.key || p.key == "" && tab == tabNetworks {
+				if l.key == p.key && !l.router || p.key == "" && tab == tabNetworks {
 					s.tab, s.row = tab, i
 					send(s.items[idTabs], tcSet, uintptr(tab), 0)
 					s.fill()
@@ -645,7 +745,7 @@ func (s *settingsWindow) save() bool {
 		s.complain(err)
 		return false
 	}
-	if s.f.count() == 1 && message(s.w, s.t("w.one"), mbQuestion|mbYesNo) != idYes {
+	if !s.f.enough() && message(s.w, s.t("w.one"), mbQuestion|mbYesNo) != idYes {
 		return false
 	}
 	if s.f.autostart != s.saved.autostart && !s.a.setAutostart(s.w, s.f.autostart) {

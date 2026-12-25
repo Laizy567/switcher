@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -17,10 +18,16 @@ import (
 
 const (
 	name    = "Switcher"
-	version = "2.2.1.0"
+	version = "2.3.0.0"
 )
 
-var versionParts = [4]uint16{2, 2, 1, 0}
+// versionParts is the same number in the form that Windows shows in the file's properties.
+var versionParts = func() (p [4]uint16) {
+	if _, err := fmt.Sscanf(version, "%d.%d.%d.%d", &p[0], &p[1], &p[2], &p[3]); err != nil {
+		panic(err)
+	}
+	return p
+}()
 
 // The program's own icon, then those near the clock: the main network works, a backup
 // one works, no internet.

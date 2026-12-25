@@ -1,4 +1,4 @@
-# Switcher 2.2.1
+# Switcher 2.3.0
 
 [Русский](#русский) · [English](#english)
 
@@ -21,7 +21,24 @@
 
 Строка «USB» видна, пока в портах USB нет ни модема, ни телефона. Подключите его, и вместо неё появится сеть со своим именем. Запасные сети проверяются раз в 10 секунд, поэтому их пинг меняется реже.
 
-**Важно:** запасная сеть должна быть подключена заранее (свой IP и шлюз): Wi-Fi, второй кабель, USB-модем или телефон в режиме модема. Если её надо подключать в момент сбоя, впишите команду в настройку «Команда при сбое», например `netsh wlan connect name="MyWifi"` или `nmcli con up MyWifi`.
+**Важно:** кабель, USB-модем и телефон в режиме модема должны быть подключены заранее. К другому роутеру по Wi-Fi программа подключается сама.
+
+### Несколько роутеров
+Одна карта Wi-Fi работает только с одним роутером. Если он выключился или остался без интернета, Switcher подключает компьютер ко второму, а если не поможет, к третьему и дальше по списку. Это занимает несколько секунд.
+
+**Подготовить:** один раз подключитесь к каждому роутеру обычным способом с галочкой «Подключаться автоматически». Пароли остаются в системе, программа их не видит и не хранит.
+
+**Выбрать порядок:** настройки → вкладка «Роутеры». Отметьте нужные, расставьте стрелками и нажмите «Сохранить». Если список не трогать, программа берёт все запомненные сети с паролем, сначала с самым сильным сигналом.
+
+**Проверить:** выньте кабель интернета из роутера, к которому подключён компьютер. Через несколько секунд появится сообщение «ПЕРЕКЛЮЧЕНО НА ДРУГОЙ РОУТЕР», а значок станет оранжевым.
+
+* Пока работает сеть, которая стоит в списке выше Wi-Fi, программа роутеры не трогает.
+* Если вы сами выбрали другой роутер, программа с этим не спорит.
+* Через 10 минут она попробует вернуться на прежний роутер, но только когда интернетом почти не пользуются. Время меняется на вкладке «Переключение», 0 отключает возврат.
+* Чтобы отключить Wi-Fi, выключите его кнопкой в Windows. Если просто нажать «Отключиться», программа подключит его снова.
+* Сети без пароля сами не берутся: такую же может создать кто угодно. Их можно отметить вручную.
+* Если у двух роутеров одинаковое имя сети, программа их не различает: выбирает сама система.
+* Если написано «неизвестно», Windows не даёт узнать, какие сети рядом. Включите «Параметры» → «Конфиденциальность и защита» → «Расположение», и поиск станет быстрее.
 
 ### Windows
 Нужна 64-битная Windows 10 или 11.
@@ -95,7 +112,8 @@
 | `quality_window` | за сколько последних проверок считать качество |
 | `auto_wired` | подхватывать ли Ethernet и USB, `true` или `false` |
 | `auto_return`, `hold_sec` | возвращаться ли самому, как часто можно переключаться |
-| `on_failover`, `on_restore` | команды при сбое и при возврате |
+| `router_switch`, `router_return_min` | искать ли другой роутер, через сколько минут пробовать вернуться (0: никогда) |
+| `on_failover`, `on_restore` | свои команды при сбое и при возврате |
 | `log_level`, `log_format`, `log_file`, `log_max_kb` | журнал: `error`/`info`/`debug`, `text`/`json`, файл, размер |
 | `open_monitor`, `notify`, `capture`, `language` | окно при запуске, сообщения, захват, `ru`/`en` |
 
@@ -120,7 +138,9 @@ Watches the networks in your list. When the main one loses the internet or gets 
 
 Next to every network you see `inactive` when nothing is plugged in, or `active` with the ping: `active (ping 10 ms)`. In place of the ping there may be a problem: `no internet`, or `no address` when the cable is in but the network has not given an address yet. `not checked` means that the network has no tick. The "USB" line is there while no modem or phone is plugged in; after that its network takes this place. Backups are checked every 10 seconds, so their ping changes less often.
 
-**Important:** the backup should already be connected (its own IP and gateway). To connect it on demand, put a command in "Command on failure".
+**Important:** a cable, a USB modem or a phone used as a modem must already be connected. The program connects to another Wi-Fi router by itself.
+
+**Several routers:** one Wi-Fi card uses one router at a time. When that router is switched off or loses the internet, Switcher connects to the second one, then to the third and so on; this takes several seconds. Connect to each router once in the usual way with "Connect automatically" ticked: the passwords stay in the system. Choose and order the routers on the Routers tab; without a list the program takes every remembered network that has a password, the strongest first. To test it, pull the internet cable out of the router in use. While a network above Wi-Fi in the list works, the routers are left alone, and your own choice of a router is respected. After 10 minutes the program tries to return to the previous router, but only while the internet is almost unused (`router_return_min`, 0 turns it off). To turn Wi-Fi off, use the Wi-Fi button in Windows: after a plain "Disconnect" the program connects again. Networks without a password are not used unless you tick them. Two routers with the same network name are not told apart. If the state is "unknown", turn on Location in Windows privacy settings to make the search faster. In the file: `router_switch`, `router_return_min` and `routers` (`name`, `off`).
 
 **Windows** (10 or 11, 64-bit): open `switcher-setup.exe`, allow administrator rights and press Install. If a blue SmartScreen window appears, choose "More info" and "Run anyway": the program has no paid digital signature. At the first start the program takes the connected networks at once and opens the settings. If the list and the order suit you, just close the window; if not, change the ticks and the order and press Save. The program lives in the icon near the clock (green: main network, orange: a backup one or a poor connection, red: no internet, blue: first check). Click it for the monitor, right-click for the menu. Autostart is a tick in that menu and in the settings. To update, run a new `switcher-setup.exe`, the settings stay; to remove, use the Apps page of Windows Settings. If the file does not open and shows no error, right-click it → Properties → Unblock → OK, and open it again. To run the program without installing it, unpack `switcher-windows.zip` and open `switcher.exe`: it works from any folder and keeps its settings there; for autostart keep that folder in `C:\Program Files`, because at startup the program gets administrator rights without a question. Packet capture needs Npcap (it comes with Wireshark).
 

@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,27 +18,6 @@ type Snap struct {
 	Link              bool // something is plugged in, perhaps still without an address
 	IP, Mask, MAC, GW string
 	Index             int
-}
-
-func snapshot(name string) Snap {
-	var s Snap
-	i, err := net.InterfaceByName(name)
-	if err != nil {
-		return s
-	}
-	s.Index, s.MAC = i.Index, i.HardwareAddr.String()
-	addrs, _ := i.Addrs()
-	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLinkLocalUnicast() {
-			s.IP = n.IP.String()
-			ones, _ := n.Mask.Size()
-			s.Mask = fmt.Sprintf("/%d", ones)
-			break
-		}
-	}
-	s.Link = i.Flags&net.FlagUp != 0 && i.Flags&net.FlagRunning != 0
-	s.Up = s.Link && s.IP != ""
-	return s
 }
 
 type Event struct {
@@ -58,15 +36,18 @@ func eventRow(e *Event, at time.Time) *Row {
 type LinkState struct {
 	Net     Network
 	Snap    Snap
-	Known   bool // checked at least once
-	Healthy bool // has internet
-	Poor    bool // has internet, but worse than the user allows
+	Known   bool   // checked at least once
+	Healthy bool   // has internet
+	Poor    bool   // has internet, but worse than the user allows
+	Router  string // Wi-Fi: the name of its network
+	Away    bool   // Wi-Fi: moved to another router because of a failure
 	RTT     time.Duration
 	Jitter  time.Duration
 	Loss    int    // percent
 	Rx, Tx  uint64 // bytes per second
 
 	fails, oks int
+	fresh      bool // a new router: its first answer is enough
 	last       []checkup
 	checked    time.Time
 	rx, tx     uint64
@@ -101,16 +82,21 @@ type Monitor struct {
 	watchMu  sync.Mutex
 	watchers []chan struct{}
 
+	pace     func() int // a phone checks less often to save its battery: this many times
 	probe    *prober
 	routed   string // interface that our routes lead to, empty if there are none
 	routedAt Snap
 	switched time.Time
 	hooked   bool // on_failover ran and on_restore has not yet
 	lastErr  string
+
+	kinds   map[string]string  // network card -> ethernet, wifi, usb
+	roamers map[string]*roamer // by Wi-Fi card
+	roamed  time.Time
 }
 
 func NewMonitor(c Config) *Monitor {
-	m := &Monitor{Active: -1, CapState: map[string]string{}, commands: make(chan command, 8), reload: make(chan Config, 1), wake: make(chan struct{}, 1)}
+	m := &Monitor{Active: -1, CapState: map[string]string{}, roamers: map[string]*roamer{}, commands: make(chan command, 8), reload: make(chan Config, 1), wake: make(chan struct{}, 1)}
 	m.configure(c)
 	return m
 }
@@ -300,8 +286,8 @@ func (m *Monitor) judge(l *LinkState, s Snap, r checkup) {
 	if r.ok {
 		l.oks++
 		l.fails = 0
-		if !old.Known || l.oks >= c.RestoreCount {
-			l.Healthy = true
+		if !old.Known || l.fresh || l.oks >= c.RestoreCount {
+			l.Healthy, l.fresh = true, false
 		}
 	} else {
 		l.fails++
@@ -519,9 +505,17 @@ func (m *Monitor) end() {
 func (m *Monitor) Run(stop <-chan struct{}) {
 	m.begin()
 	for {
-		next := time.Now().Add(time.Duration(m.Cfg.IntervalSec) * time.Second)
+		wait := time.Duration(m.Cfg.IntervalSec) * time.Second
+		began := time.Now()
 		m.checkAll()
 		m.decide()
+		m.roam(time.Now())
+		if m.roaming() {
+			wait = min(wait, time.Second)
+		}
+		if m.pace != nil {
+			wait *= time.Duration(m.pace())
+		}
 		select {
 		case <-stop:
 			m.end()
@@ -534,8 +528,11 @@ func (m *Monitor) Run(stop <-chan struct{}) {
 		case c := <-m.commands:
 			m.obey(c)
 		case <-m.wake:
+			for _, r := range m.roamers {
+				r.look = true
+			}
 			time.Sleep(settle)
-		case <-time.After(time.Until(next)):
+		case <-time.After(time.Until(began.Add(wait))):
 		}
 		m.welcome(m.discover())
 	}

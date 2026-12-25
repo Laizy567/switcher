@@ -10,7 +10,8 @@ import (
 const (
 	kindEthernet = "ethernet"
 	kindWifi     = "wifi"
-	kindUSB      = "usb" // a modem, a phone, a cable adapter
+	kindUSB      = "usb"    // a modem, a phone, a cable adapter
+	kindMobile   = "mobile" // the SIM card of a phone
 )
 
 // card is one network adapter of the computer.
@@ -26,12 +27,20 @@ func (c card) wired() bool { return c.kind == kindEthernet || c.kind == kindUSB 
 // listCards is a variable, so tests can plug and unplug invented cards.
 var listCards = cards
 
+func kindsOf(all []card) map[string]string {
+	kinds := map[string]string{}
+	for _, c := range all {
+		kinds[c.name] = c.kind
+	}
+	return kinds
+}
+
 // placeFor finds the place in the list for a network that joins by itself. A cable goes
 // before Wi-Fi and USB, as in Windows. USB goes last: its traffic may cost money.
 func placeFor(kind string, list []Network, kinds map[string]string) int {
 	if kind == kindEthernet {
 		if i := slices.IndexFunc(list, func(n Network) bool {
-			return kinds[n.Interface] == kindWifi || kinds[n.Interface] == kindUSB
+			return slices.Contains([]string{kindWifi, kindUSB, kindMobile}, kinds[n.Interface])
 		}); i >= 0 {
 			return i
 		}
@@ -62,8 +71,9 @@ const usbPort = "USB"
 // discover looks at the Ethernet and USB ports. It returns the networks that have joined.
 func (m *Monitor) discover() (joined []card) {
 	var ports []LinkState
+	all := listCards()
+	m.kinds = kindsOf(all)
 	if m.Cfg.AutoWired {
-		all := listCards()
 		joined, ports = m.join(all), m.emptyPorts(all)
 	}
 	m.mu.Lock()
@@ -91,10 +101,7 @@ func (m *Monitor) emptyPorts(all []card) (list []LinkState) {
 // join adds the Ethernet and USB networks that have been connected and forgets the ones
 // that have gone. It returns the new ones.
 func (m *Monitor) join(all []card) (joined []card) {
-	kinds := map[string]string{}
-	for _, c := range all {
-		kinds[c.name] = c.kind
-	}
+	kinds := kindsOf(all)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	links := slices.Clone(m.Links)

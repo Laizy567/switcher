@@ -1,4 +1,4 @@
-# Switcher 2.2.1 для Linux / for Linux
+# Switcher 2.3.0 для Linux / for Linux
 
 [Русский](#русский) · [English](#english)
 
@@ -8,7 +8,23 @@
 
 Нужны 64-битный компьютер с Linux (x86-64), команда `ip` (есть почти везде) и права root. Устанавливать больше ничего не надо: вся программа в одном файле. Значка и окна настроек в Linux нет, настройки хранятся в файле.
 
-**Важно:** запасная сеть должна быть подключена заранее, со своим IP и шлюзом: Wi-Fi, второй кабель, USB-модем или телефон в режиме модема.
+**Важно:** второй кабель, USB-модем и телефон в режиме модема должны быть подключены заранее. К другому роутеру по Wi-Fi программа подключается сама.
+
+### Несколько роутеров
+
+Если роутер, к которому подключён Wi-Fi, выключился или остался без интернета, программа подключает компьютер ко второму, потом к третьему и дальше. Для этого нужен NetworkManager (есть в Ubuntu, Fedora, Debian с рабочим столом). Один раз подключитесь к каждому роутеру обычным способом, чтобы система запомнила пароль.
+
+Без списка берутся все запомненные сети с паролем, сначала с самым сильным сигналом. Свой порядок:
+
+```json
+"routers": [
+  { "name": "Home" },
+  { "name": "Home-2" },
+  { "name": "Cafe", "off": true }
+],
+```
+
+Имена покажет `./switcher -list`. Если у двух роутеров одинаковое имя сети, программа их не различает.
 
 ### Попробовать
 
@@ -86,7 +102,7 @@ sudo rm /etc/systemd/system/switcher.service /usr/local/bin/switcher /etc/switch
 | `auto_wired` | `false`, чтобы не подхватывать Ethernet и USB |
 | `fail_count`, `restore_count` | сколько неудач подряд до переключения и удач до возврата |
 | `max_latency_ms`, `max_jitter_ms`, `max_loss_percent` | при какой связи уходить на другую сеть, `0` выключает |
-| `on_failover`, `on_restore` | команды при сбое и возврате, например `nmcli con up MyWifi` |
+| `router_switch` | `false`, чтобы не искать другой роутер |
 
 Полный пример в `config.example.json`. Проверки тратят около 80 МБ в сутки на основной сети и 8 МБ на каждой запасной.
 
@@ -103,7 +119,9 @@ Watches the networks in your list. When the main one loses the internet, traffic
 
 It needs a 64-bit (x86-64) Linux computer, the `ip` command (almost always there) and root rights. The whole program is one file. There is no icon and no settings window on Linux: the settings are in a file.
 
-**Important:** the backup must already be connected, with its own IP and gateway.
+**Important:** a second cable, a USB modem or a phone used as a modem must already be connected. The program connects to another Wi-Fi router by itself.
+
+**Several routers:** when the router in use is switched off or loses the internet, the program connects to the second one, then to the third and so on. This needs NetworkManager. Connect to each router once in the usual way, so that the system remembers its password. Without a list every remembered network with a password is used, the strongest first; for your own order add `"routers": [{ "name": "Home" }, { "name": "Home-2" }, { "name": "Cafe", "off": true }]`. `./switcher -list` shows the names. `"router_switch": false` turns this off; `router_return_min` tells after how many minutes to try the previous router again, 0 means never. Two routers with the same network name are not told apart.
 
 ### Try it
 

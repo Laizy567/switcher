@@ -1,3 +1,5 @@
+//go:build !phone
+
 // switcher — failover from the main network to a backup one (Linux, OpenWrt, Windows).
 package main
 
@@ -16,9 +18,6 @@ import (
 )
 
 const (
-	appName    = "Switcher"
-	appVersion = "2.2.1"
-
 	relaunched = "admin" // the option of a copy that was started again to get more rights
 )
 
@@ -43,6 +42,32 @@ func listInterfaces() {
 			state = "active"
 		}
 		fmt.Printf("  %-28q %-9s %-8s ip=%s mac=%s\n", i.Name, state, kinds[i.Name], s.IP, s.MAC)
+	}
+	for name, kind := range kinds {
+		if kind == kindWifi {
+			listRouters(name)
+		}
+	}
+}
+
+// listRouters shows the Wi-Fi networks that the system has passwords for, in the order in
+// which they will be tried.
+func listRouters(card string) {
+	saved, err := savedRouters(card)
+	if err != nil || len(saved) == 0 {
+		return
+	}
+	seen, _ := seenRouters(card)
+	fmt.Printf("Routers / Роутеры (%s):\n", card)
+	for _, x := range arrangeRouters(nil, saved, seen) {
+		state := ""
+		if n := seen[x.Name]; n > 0 {
+			state = fmt.Sprintf("%d%%", n)
+		}
+		if x.Off {
+			state += " off"
+		}
+		fmt.Printf("  %-28q %s\n", x.Name, state)
 	}
 }
 

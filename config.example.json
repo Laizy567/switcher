@@ -16,6 +16,8 @@
   "auto_wired": true,
   "auto_return": true,
   "hold_sec": 0,
+  "router_switch": true,
+  "router_return_min": 10,
   "quality_window": 20,
   "max_latency_ms": 0,
   "max_jitter_ms": 0,

@@ -43,6 +43,10 @@ type Config struct {
 	OnFailover    string `json:"on_failover"`
 	OnRestore     string `json:"on_restore"`
 
+	RouterSwitch    bool     `json:"router_switch"` // move the Wi-Fi card to another router
+	RouterReturnMin int      `json:"router_return_min"`
+	Routers         []Router `json:"routers,omitempty"` // empty = all saved ones, the strongest first
+
 	OpenMonitor bool   `json:"open_monitor"` // Windows: show the packets at a manual start
 	Notify      bool   `json:"notify"`       // Windows: messages near the clock
 	Capture     bool   `json:"capture"`      // show packets on the screen
@@ -60,6 +64,7 @@ func defaultConfig() Config {
 		IntervalSec: 1, IdleSec: 10, TimeoutMs: 1500, FailCount: 3, RestoreCount: 10,
 		DNSServers: []string{"1.1.1.1", "8.8.8.8"}, DNSCacheSec: 300, TLSMin: "1.2",
 		AutoWired: true, AutoReturn: true, QualityWindow: 20,
+		RouterSwitch: true, RouterReturnMin: 10,
 		OpenMonitor: true, Notify: true, Capture: true,
 		LogLevel: "info", LogFormat: "text", LogFile: "switcher.log", LogMaxKB: 512,
 	}
@@ -150,6 +155,13 @@ func (c *Config) validate() error {
 			return &problem{n.Interface, T(c.Language, "badnet", n.Interface)}
 		}
 		seen = append(seen, n.Interface)
+	}
+	seen = nil
+	for _, x := range c.Routers {
+		if x.Name == "" || slices.Contains(seen, x.Name) {
+			return &problem{x.Name, T(c.Language, "badnet", x.Name)}
+		}
+		seen = append(seen, x.Name)
 	}
 	if len(c.enabled()) == 0 {
 		return errNoNetworks

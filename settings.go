@@ -13,6 +13,7 @@ import (
 
 const (
 	tabNetworks = iota
+	tabRouters
 	tabChecks
 	tabSwitching
 	tabProgram
@@ -53,6 +54,8 @@ var options = []option{
 
 	{key: autoWiredKey, tab: tabSwitching, flag: func(c *Config) *bool { return &c.AutoWired }},
 	{key: "auto_return", tab: tabSwitching, flag: func(c *Config) *bool { return &c.AutoReturn }},
+	{key: "router_switch", tab: tabSwitching, flag: func(c *Config) *bool { return &c.RouterSwitch }},
+	{key: "router_return_min", tab: tabSwitching, num: func(c *Config) *int { return &c.RouterReturnMin }, max: 1440, unit: "u.min", off: true, usual: "10"},
 	{key: "max_latency_ms", tab: tabSwitching, num: func(c *Config) *int { return &c.MaxLatencyMs }, max: 60000, unit: "u.ms", off: true, usual: "300"},
 	{key: "max_jitter_ms", tab: tabSwitching, num: func(c *Config) *int { return &c.MaxJitterMs }, max: 60000, unit: "u.ms", off: true, usual: "100"},
 	{key: "max_loss_percent", tab: tabSwitching, num: func(c *Config) *int { return &c.MaxLossPct }, max: 99, unit: "u.pct", off: true, usual: "20"},
@@ -125,11 +128,14 @@ type form struct {
 	on        map[string]bool   // ticks of options with "off"
 	models    map[string]string // network card -> its model
 	kinds     map[string]string // network card -> ethernet, wifi, usb
+	saved     []savedRouter     // the system has passwords for them
+	seen      map[string]int    // signal of those in range
 }
 
 // line is one row of the list on the left.
 type line struct {
 	key    string // of the option, or the name of the network, empty for the empty USB ports
+	router bool   // the name is that of a router
 	opt    *option
 	ticked bool
 	tick   bool // has a tick at all
@@ -137,7 +143,7 @@ type line struct {
 
 func newForm(c Config, autostart bool, all []card) *form {
 	f := &form{autostart: autostart, models: map[string]string{}, kinds: map[string]string{}}
-	c.Networks = slices.Clone(c.Networks)
+	c.Networks, c.Routers = slices.Clone(c.Networks), slices.Clone(c.Routers)
 	f.load(c, options)
 	f.meet(all)
 	return f
@@ -158,6 +164,45 @@ func (f *form) meet(all []card) (found bool) {
 		f.arrange()
 	}
 	return found || usb != f.usb()
+}
+
+// meetRouters adds the networks that the system has got passwords for.
+func (f *form) meetRouters(saved []savedRouter, seen map[string]int) (found bool) {
+	n := len(f.draft.Routers)
+	f.saved, f.seen = saved, seen
+	f.draft.Routers = arrangeRouters(f.draft.Routers, saved, seen)
+	return len(f.draft.Routers) != n
+}
+
+// router returns a line of the list of routers and its place.
+func (f *form) router(name string) (*Router, int) {
+	i := slices.IndexFunc(f.draft.Routers, func(x Router) bool { return x.Name == name })
+	if i < 0 {
+		return nil, i
+	}
+	return &f.draft.Routers[i], i
+}
+
+// decidedRouters keeps the whole list in the file: its order is now the user's.
+func (f *form) decidedRouters() {
+	for i := range f.draft.Routers {
+		f.draft.Routers[i].Auto = false
+	}
+}
+
+// enough tells whether there is something to switch between.
+func (f *form) enough() bool {
+	if f.count() > 1 {
+		return true
+	}
+	n := 0
+	for _, x := range f.draft.Routers {
+		if !x.Off {
+			n++
+		}
+	}
+	wireless := slices.ContainsFunc(f.draft.Networks, func(n Network) bool { return f.used(n) && f.kinds[n.Interface] == kindWifi })
+	return wireless && f.draft.RouterSwitch && n > 1
 }
 
 // usb tells whether there is a USB network in the list. If not, the ports get a line of their own.
@@ -238,6 +283,10 @@ func (f *form) load(c Config, list []option) {
 
 // reset puts the usual values back on one tab.
 func (f *form) reset(tab int) {
+	if tab == tabRouters {
+		f.draft.Routers = arrangeRouters(nil, f.saved, f.seen)
+		return
+	}
 	var list []option
 	for _, o := range options {
 		if o.tab == tab && o.key != "language" {
@@ -255,6 +304,12 @@ func (f *form) lines(tab int) (list []line) {
 		}
 		if !f.usb() {
 			list = append(list, line{})
+		}
+		return list
+	}
+	if tab == tabRouters {
+		for _, x := range f.draft.Routers {
+			list = append(list, line{key: x.Name, router: true, ticked: !x.Off, tick: true})
 		}
 		return list
 	}
@@ -277,6 +332,11 @@ func (f *form) lines(tab int) (list []line) {
 
 func (f *form) tick(l line, on bool) {
 	switch {
+	case l.router:
+		if x, _ := f.router(l.key); x != nil {
+			f.decidedRouters()
+			x.Off = !on
+		}
 	case l.opt == nil && l.key == autostartKey:
 		f.autostart = on
 	case l.opt == nil:
@@ -332,6 +392,17 @@ func (f *form) move(i, by int) int {
 	return to
 }
 
+// moveRouter shifts a router up or down and returns its new place.
+func (f *form) moveRouter(i, by int) int {
+	x, to := f.draft.Routers, i+by
+	if i < 0 || i >= len(x) || to < 0 || to >= len(x) {
+		return i
+	}
+	f.decidedRouters()
+	x[i], x[to] = x[to], x[i]
+	return to
+}
+
 // finish turns the form into settings, or says what is wrong with them.
 func (f *form) finish() (Config, error) {
 	c := f.draft
@@ -349,6 +420,12 @@ func (f *form) finish() (Config, error) {
 			continue // the tick of a wired one is remembered, or it would join again
 		}
 		c.Networks = append(c.Networks, n)
+	}
+	if c.Routers = nil; slices.ContainsFunc(f.draft.Routers, func(x Router) bool { return !x.Auto }) {
+		c.Routers = slices.Clone(f.draft.Routers)
+		for i := range c.Routers {
+			c.Routers[i].Auto = false // the new ones get their place in the list too
+		}
 	}
 	for i := range options {
 		o := &options[i]
@@ -381,7 +458,7 @@ func (f *form) changed(saved *form) bool {
 
 func (f *form) clone() *form {
 	c := *f
-	c.draft.Networks = slices.Clone(f.draft.Networks)
+	c.draft.Networks, c.draft.Routers = slices.Clone(f.draft.Networks), slices.Clone(f.draft.Routers)
 	c.typed, c.on = map[string]string{}, map[string]bool{}
 	for k, v := range f.typed {
 		c.typed[k] = v
